@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>2D Linear Algebra Shape Transformer</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="js/linearAlgebra.js"></script>
+  <script defer src="js/shapes.js"></script>
+  <script defer src="js/renderer.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <header class="app-bar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><b></b><b></b><b></b></span>2D Linear Algebra</div>
+    <div class="header-actions">
+      <label class="select-button presets"><span data-icon="book"></span><span class="select-caption">Educational presets</span><span data-icon="chevron"></span>
+        <select id="preset" aria-label="Educational presets">
+          <option value="" selected>Educational presets</option>
+          <option value="order">Non-Commutativity Demo</option>
+          <option value="shear">Horizontal Shear (Area Preserved, Real Eigenvector)</option>
+          <option value="reflect">Reflection Across y = x (Orientation Flip, det = −1)</option>
+          <option value="collapse">Singular Projection onto Line (det = 0, Collapsed Area)</option>
+        </select>
+      </label>
+      <button id="theme" type="button" class="icon-button" title="Switch to dark theme" aria-label="Switch to dark theme" aria-pressed="false"><span data-icon="moon"></span></button>
+      <span class="header-divider"></span>
+      <button id="reset" type="button" class="subtle-button" aria-label="Reset all" title="Reset all"><span data-icon="reset"></span><span>Reset all</span></button>
+      <button id="export" type="button" class="primary" aria-label="Export canvas PNG"><span data-icon="download"></span><span>Export <span class="canvas-word">canvas </span>PNG</span></button>
+    </div>
+  </header>
+
+  <main>
+    <div class="workspace-heading">
+      <div><h1>Shape Transformer</h1><p>Compose transformations and explore their geometry on the coordinate plane.</p></div>
+      <div class="shape-indicator"><span class="shape-glyph" data-icon="house"></span><div><span class="eyelabel">Current shape</span><strong id="current-shape">Asymmetric House</strong></div></div>
+    </div>
+    <div class="workspace">
+      <aside class="panel controls" aria-labelledby="controls-heading">
+        <div class="panel-heading"><span class="section-icon" data-icon="sliders"></span><h2 id="controls-heading">Controls</h2></div>
+        <div class="tabs" role="tablist" aria-label="Editing tools">
+          <button id="tab-transform" role="tab" aria-controls="panel-transform" aria-selected="true" data-tab="transform">Transform</button>
+          <button id="tab-pipeline" role="tab" aria-controls="panel-pipeline" aria-selected="false" tabindex="-1" data-tab="pipeline">Pipeline<span id="pipeline-count"></span></button>
+          <button id="tab-shape" role="tab" aria-controls="panel-shape" aria-selected="false" tabindex="-1" data-tab="shape">Shape</button>
+        </div>
+        <div class="control-scroll">
+          <section id="panel-transform" role="tabpanel" aria-labelledby="tab-transform">
+            <h3 class="eyelabel">Transformation type</h3>
+            <div class="operation-grid" id="operations" role="group" aria-label="Transformation type"></div>
+            <div class="control-separator"></div>
+            <div class="section-title"><h3 id="editor-title">Translation</h3><span id="edit-state" class="mini-label">Preview</span></div>
+            <div id="parameters"></div>
+            <p id="param-error" class="feedback" role="status"></p>
+            <div class="mapping"><span class="eyelabel">Point mapping</span><div id="point-mapping"></div></div>
+            <button id="commit" class="primary full" type="button"><span data-icon="plus"></span><span id="commit-label">Add to pipeline</span></button>
+          </section>
+          <section id="panel-pipeline" role="tabpanel" aria-labelledby="tab-pipeline" hidden>
+            <div class="section-title"><h3>Transformation order</h3></div>
+            <p class="helper">Steps run from top to bottom. Move a step to compare the result.</p>
+            <ol id="step-list" class="step-list"></ol>
+            <button id="new-step" class="primary full" type="button"><span data-icon="plus"></span>Add transformation</button>
+            <button id="undo-matrix" class="secondary full" type="button"><span data-icon="undo"></span>Apply inverse (M⁻¹)</button>
+            <p id="inverse-help" class="helper"></p>
+          </section>
+          <section id="panel-shape" role="tabpanel" aria-labelledby="tab-shape" hidden>
+            <label for="shape-select" class="eyelabel">Shape preset</label><select id="shape-select" class="field-select"></select>
+            <div class="section-title shape-coordinates"><h3>Vertex coordinates</h3></div>
+            <table class="editor-table"><thead><tr><th>Vertex</th><th>x</th><th>y</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="shape-rows"></tbody></table>
+            <p class="feedback" id="shape-error" role="status"></p>
+            <button type="button" id="add-vertex" class="secondary full"><span data-icon="plus"></span>Add vertex</button>
+            <label class="toggle-row"><span>Click canvas to draw</span><input id="draw-mode" type="checkbox"></label>
+            <p id="draw-help" class="helper">Enable drawing to append vertices in boundary order.</p>
+          </section>
+        </div>
+      </aside>
+
+      <section class="panel plot-panel" aria-labelledby="plot-heading">
+        <div class="panel-heading"><span class="section-icon" data-icon="plane"></span><h2 id="plot-heading">Coordinate plane</h2><span class="plot-extent" id="vertex-count">5 vertices</span></div>
+        <div class="plot-body">
+          <canvas id="plane" tabindex="0" aria-label="Original and transformed polygon on a Cartesian grid. Use the Shape tab for coordinates.">View the original and transformed coordinates in the math inspector.</canvas>
+          <div class="plot-toolbar" role="group" aria-label="Canvas and animation controls">
+            <button id="play" class="play-button" type="button" title="Play transformation" aria-label="Play transformation"><span data-icon="play"></span></button>
+            <label class="scrub"><span>t</span><input id="progress" aria-label="Animation progress" type="range" min="0" max="1" step="0.001" value="1"><output id="progress-readout" for="progress">1.00</output></label>
+            <span class="tool-divider"></span>
+            <button id="zoom-out" type="button" class="tool-button" aria-label="Zoom out" title="Zoom out"><span data-icon="minus"></span></button>
+            <span id="zoom-value" class="zoom-value">100%</span>
+            <button id="zoom-in" type="button" class="tool-button" aria-label="Zoom in" title="Zoom in"><span data-icon="plus"></span></button>
+            <button id="center" type="button" class="tool-button" aria-label="Recenter view" title="Recenter view"><span data-icon="focus"></span></button>
+            <span class="tool-divider"></span>
+            <button id="layer-toggle" class="layers-button" type="button" aria-expanded="false" aria-controls="layer-menu" title="Display layers"><span data-icon="layers"></span><span>Layers</span></button>
+            <fieldset id="layer-menu" class="popover" hidden><legend>Display layers</legend>
+              <label><input type="checkbox" data-layer="grid">Warped grid</label>
+              <label><input type="checkbox" data-layer="basis" checked>Basis vectors</label>
+              <label><input type="checkbox" data-layer="ghost" checked>Ghost original</label>
+              <label><input type="checkbox" data-layer="labels" checked>Vertex labels</label>
+              <label><input type="checkbox" data-layer="eigen">Eigenvectors</label>
+            </fieldset>
+          </div>
+        </div>
+        <div class="legend" aria-label="Plot legend"><span id="legend-original"><i class="swatch original"></i>Original</span><span><i class="swatch transformed"></i>Transformed</span><span id="legend-basis"><i class="swatch basis"></i>Basis vectors</span><span id="legend-eigen" hidden><i class="swatch eigen"></i>Eigenvectors</span></div>
+      </section>
+
+      <aside class="panel inspector" aria-labelledby="inspector-heading">
+        <div class="panel-heading"><span class="section-icon" data-icon="matrix"></span><h2 id="inspector-heading">Math inspector</h2></div>
+        <div class="inspector-scroll">
+          <section class="inspector-section"><div class="section-title"><h3>Composite matrix</h3><span class="mini-label" tabindex="0" title="Homogeneous coordinates write each point as [x, y, 1]ᵀ so a matrix can translate it.">3 × 3</span></div><div class="matrix-display"><span class="math-symbol">M =</span><div id="composite-matrix"></div></div></section>
+          <section class="inspector-section"><h3>Properties</h3>
+            <div class="metric"><span tabindex="0" title="The determinant gives the signed area multiplier of the linear part.">Determinant <i>det(M)</i></span><strong id="determinant"></strong></div>
+            <div id="orientation" class="status-badge"></div>
+            <div class="area-box"><div><span>Original area</span><strong id="original-area"></strong></div><div><span>Transformed area</span><strong id="transformed-area"></strong></div></div>
+            <p id="area-check" class="area-check"></p>
+            <details><summary title="A singular matrix collapses at least one direction and has no inverse.">Inverse matrix <i>M⁻¹</i></summary><div id="inverse-matrix"></div></details>
+            <details><summary title="An eigenvector is a nonzero direction that the linear part scales by its eigenvalue.">Eigenvalues &amp; eigenvectors</summary><div id="eigen-result"></div></details>
+          </section>
+          <section class="inspector-section vertex-section"><div class="section-title"><h3>Vertex calculation</h3><select id="vertex-select" aria-label="Vertex for calculation"></select></div>
+            <div id="vertex-calculation"></div>
+            <div class="table-scroll"><table class="coords"><thead><tr><th>Vertex</th><th>Original</th><th>Transformed</th></tr></thead><tbody id="coordinate-table"></tbody></table></div>
+            <button id="copy-summary" type="button" class="secondary full"><span data-icon="copy"></span>Copy math summary</button>
+          </section>
+        </div>
+      </aside>
+    </div>
+    <footer><span><i class="ready-dot"></i><span id="workspace-status">Workspace ready</span></span><span class="gesture-hint"><span data-icon="mouse"></span>Drag to pan<span class="mid-dot">·</span>Scroll to zoom</span><span class="cursor-readout" id="pointer-position">x — &nbsp; y —</span></footer>
+  </main>
+  <div id="announcement" class="toast" role="status" hidden></div>
+</body>
+</html>
