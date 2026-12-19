@@ -4,7 +4,7 @@ This offline lab lets you compose affine transformations of a polygon, follow a 
 
 ## Open the lab
 
-Open `index.html` in a modern desktop browser. Keep `styles.css` and the `js` folder beside it. The page loads ordinary local scripts and runs without a server, installation, or build step. Node.js is needed only to run the tests.
+Try the live demo at [didila123.github.io/Linear](https://didila123.github.io/Linear/), or open `index.html` locally in a modern desktop browser. Keep `styles.css`, `LOGO.png`, and the `js` folder beside it. The page loads ordinary local scripts and runs without a server, installation, or build step. Node.js is needed only to run the tests.
 
 ## Use the workspace
 

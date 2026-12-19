@@ -284,11 +284,18 @@
     reflect: { label: "Reflection across y = x", shape: "house", steps: () => [step("reflection", [45], "diagonal")] },
     collapse: { label: "Singular projection", shape: "house", steps: () => [step("scaling", [1, 0])] }
   };
+  const THEME_KEY = "shape-transformer-theme";
+  function loadTheme() {
+    try { return localStorage.getItem(THEME_KEY) === "dark"; } catch { return false; }
+  }
+  function saveTheme(dark) {
+    try { localStorage.setItem(THEME_KEY, dark ? "dark" : "light"); } catch { /* Storage may be disabled. */ }
+  }
   function initialState() {
     return {
       steps: [], draft: step("translation"), editIndex: -1, tab: "transform",
       shape: "house", points: shapes.getPreset("house"), selectedVertex: 0,
-      t: 1, drawMode: false, dark: false, layers: { ...defaultLayers }
+      t: 1, drawMode: false, dark: loadTheme(), layers: { ...defaultLayers }
     };
   }
   let state = initialState();
@@ -768,7 +775,7 @@
     render();
   };
   byId("preset").onchange = e => loadPreset(e.target.value);
-  byId("theme").onclick = () => { state.dark = !state.dark; renderTheme(); render(); };
+  byId("theme").onclick = () => { state.dark = !state.dark; saveTheme(state.dark); renderTheme(); render(); };
   byId("reset").onclick = () => {
     pause(); state = initialState();
     clearPreset(); setLayerMenu(false); renderTheme(); renderLayers(); renderShape();

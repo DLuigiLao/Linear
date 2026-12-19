@@ -5,9 +5,9 @@
   --amber: #fbbf24; --focus: #f59e0b; --accent: #b45309; --warm: #fffaeb; --warm-line: #f0d996;
   --positive: #246746; --positive-bg: #eaf4ec; --warning-bg: #fff0cd; --error: #a92e38; --error-bg: #fbecee;
   --shadow: 0 4px 16px rgba(0,0,0,.05);
-  --sans: "DM Sans", "Segoe UI", Arial, sans-serif;
+  --sans: "DM Sans", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
   --serif: "Instrument Serif", "Georgia", "Times New Roman", serif;
-  --mono: "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
   font: 14px/1.45 var(--sans); background: var(--page); color: var(--ink);
 }
 :root[data-theme="dark"] {

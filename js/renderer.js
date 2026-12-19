@@ -67,6 +67,8 @@
       this.height = 0;
       this.state = null;
       this.drag = null;
+      this.pointers = new Map();
+      this.pinch = null;
       this.listen();
       this.observer = new ResizeObserver(() => this.draw(this.state));
       this.observer.observe(canvas);
@@ -118,16 +120,44 @@
         this.zoom(Math.exp(clamp(-event.deltaY * unit * 0.0015, -1, 1)), at);
         if (this.origin) this.callbacks.onPointer?.(this.world(at));
       }, { passive: false });
+      const seedPinch = () => {
+        const [a, b] = [...this.pointers.values()];
+        return {
+          distance: Math.hypot(b[0] - a[0], b[1] - a[1]),
+          mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        };
+      };
       canvas.addEventListener("pointerdown", event => {
-        if (event.button !== 0 || this.drag || !this.origin) return;
+        if ((event.pointerType === "mouse" && event.button !== 0) || !this.origin) return;
         const start = this.pointer(event);
-        this.drag = { id: event.pointerId, start, pan: [...this.pan], moved: false };
+        this.pointers.set(event.pointerId, start);
         canvas.setPointerCapture(event.pointerId);
-        canvas.style.cursor = this.state.drawMode ? "crosshair" : "grabbing";
+        if (this.pointers.size === 1) {
+          this.drag = { id: event.pointerId, start, pan: [...this.pan], moved: false };
+          canvas.style.cursor = this.state.drawMode ? "crosshair" : "grabbing";
+        } else if (this.pointers.size === 2) {
+          this.drag = null;
+          this.pinch = seedPinch();
+        } else {
+          this.drag = null;
+          this.pinch = null;
+        }
       });
       canvas.addEventListener("pointermove", event => {
         if (!this.origin) return;
         const point = this.pointer(event);
+        if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, point);
+        if (this.pinch && this.pointers.size === 2) {
+          const next = seedPinch();
+          this.pan[0] += next.mid[0] - this.pinch.mid[0];
+          this.pan[1] += next.mid[1] - this.pinch.mid[1];
+          const ratio = this.pinch.distance > 0 ? next.distance / this.pinch.distance : 1;
+          this.pinch = next;
+          this.origin = [this.width / 2 + this.pan[0], this.height / 2 + this.pan[1]];
+          if (next.distance > 0 && Math.abs(ratio - 1) > 1e-4) this.zoom(ratio, next.mid);
+          else this.draw(this.state);
+          return;
+        }
         if (this.drag?.id === event.pointerId) {
           const dx = point[0] - this.drag.start[0], dy = point[1] - this.drag.start[1];
           if (Math.hypot(dx, dy) > 4) this.drag.moved = true;
@@ -139,12 +169,14 @@
         this.callbacks.onPointer?.(this.world(point));
       });
       const finish = (event, allowClick) => {
+        const hadPointer = this.pointers.delete(event.pointerId);
+        if (hadPointer && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+        this.pinch = this.pointers.size === 2 ? seedPinch() : null;
         if (this.drag?.id !== event.pointerId) return;
         const point = this.pointer(event);
         const distance = Math.hypot(point[0] - this.drag.start[0], point[1] - this.drag.start[1]);
         const clicked = allowClick && !this.drag.moved && distance <= 4;
         this.drag = null;
-        if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
         canvas.style.cursor = this.state.drawMode ? "crosshair" : "grab";
         if (clicked && this.state.drawMode) {
           this.callbacks.onAddPoint?.(this.world(point).map(value => Number(value.toFixed(2))));

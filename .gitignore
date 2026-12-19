@@ -1,0 +1,4 @@
+# Local / unrelated workspace directories
+output/
+tmp/
+shape-transformer/
