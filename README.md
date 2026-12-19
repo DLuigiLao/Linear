@@ -1,4 +1,4 @@
-# 2D Linear Algebra Shape Transformer
+# Shape Kitchen — Shape Transformer
 
 This offline lab lets you compose affine transformations of a polygon, follow a single vertex through the calculation, and compare the measured area change with the determinant. The canvas and math inspector show the same animation frame.
 

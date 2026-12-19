@@ -173,7 +173,7 @@
     const printMatrix = (matrix) => matrix.map((row) => "[" + row.map(coefficient).join("  ") + "]").join("\n");
     const eigen = describeEigen(state.eigen);
     return [
-      "2D Linear Algebra Shape Transformer",
+      "Shape Kitchen — Shape Transformer",
       "Pipeline: " + (state.stepsDescription || "Identity"),
       "Animation t = " + format(state.t),
       "Composite matrix M\n" + printMatrix(state.matrix),
