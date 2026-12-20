@@ -6,16 +6,20 @@
     paper: "#FFFFFF", grid: "#E4E4E7", minor: "#F3F3F4", axis: "#27272A", tick: "#64646C",
     warped: "rgba(217,119,6,0.25)", ghost: "#71717A", ghostFill: "rgba(113,113,122,0.07)",
     edge: "#D97706", fill: "rgba(251,191,36,0.28)", point: "#FFF8DB", label: "#92400E",
-    i: "#DC2626", j: "#2563EB", eigen: "#7C3AED"
+    i: "#DC2626", j: "#2563EB", eigen: "#7C3AED", pair: "#0F766E"
   };
   const dark = {
     paper: "#232425", grid: "#454645", minor: "#2F3031", axis: "#EEECE5", tick: "#BFBEBB",
     warped: "rgba(251,191,36,0.27)", ghost: "#B1B1B7", ghostFill: "rgba(190,190,194,0.08)",
     edge: "#FBBF24", fill: "rgba(251,191,36,0.25)", point: "#302915", label: "#FFE299",
-    i: "#FF7878", j: "#80AAFF", eigen: "#C4A0FF"
+    i: "#FF7878", j: "#80AAFF", eigen: "#C4A0FF", pair: "#5EDCC8"
   };
-  const font = '11px Consolas, "Courier New", monospace';
-  const labelFont = 'bold 11px Consolas, "Courier New", monospace';
+  // The same families as the --mono and --serif variables in styles.css.
+  const mono = '"IBM Plex Mono", ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace';
+  const font = "12px " + mono;
+  const labelFont = "600 12px " + mono;
+  const axisFont = 'italic 19px "Instrument Serif", Georgia, "Times New Roman", serif';
+  const sameHandle = (a, b) => !!a && !!b && a.kind === b.kind && a.index === b.index;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const finitePoint = point => point.every(Number.isFinite);
 
@@ -69,6 +73,7 @@
       this.drag = null;
       this.pointers = new Map();
       this.pinch = null;
+      this.hover = null;
       this.listen();
       this.observer = new ResizeObserver(() => this.draw(this.state));
       this.observer.observe(canvas);
@@ -110,6 +115,37 @@
       this.callbacks.onViewChange?.(100);
     }
 
+    /** Find the nearest draggable point in reach. Earlier handles win ties, and touch reaches further. */
+    handleAt(at, touch) {
+      let nearest = touch ? 24 : 13, found = null;
+      for (const handle of this.state?.handles || []) {
+        const [x, y] = this.screen(handle.point);
+        const distance = Math.hypot(x - at[0], y - at[1]);
+        if (distance < nearest) { nearest = distance; found = handle; }
+      }
+      return found;
+    }
+
+    /** Report a dragged point in world units, kept inside the plot and snapped to short decimals. */
+    dragHandle(at) {
+      const { handle, grip } = this.drag;
+      const inside = [clamp(at[0] + grip[0], 4, this.width - 4), clamp(at[1] + grip[1], 4, this.height - 4)];
+      const digits = this.scale > 150 ? 2 : 1;
+      this.callbacks.onDragPoint?.(handle, this.world(inside).map(value => Number(value.toFixed(digits)) || 0));
+    }
+
+    updateCursor() {
+      const { drag, hover, state } = this;
+      this.canvas.style.cursor = drag?.handle || hover ? "move" : drag?.moved ? "grabbing" :
+        state?.drawMode ? "crosshair" : "grab";
+    }
+
+    setHover(handle) {
+      if (handle === this.hover || sameHandle(handle, this.hover)) return;
+      this.hover = handle;
+      this.draw(this.state);
+    }
+
     listen() {
       const canvas = this.canvas;
       canvas.style.touchAction = "none";
@@ -133,8 +169,12 @@
         this.pointers.set(event.pointerId, start);
         canvas.setPointerCapture(event.pointerId);
         if (this.pointers.size === 1) {
-          this.drag = { id: event.pointerId, start, pan: [...this.pan], moved: false };
-          canvas.style.cursor = this.state.drawMode ? "crosshair" : "grabbing";
+          const handle = this.handleAt(start, event.pointerType === "touch");
+          const center = handle && this.screen(handle.point);
+          this.drag = { id: event.pointerId, start, pan: [...this.pan], moved: false, handle,
+            grip: handle ? [center[0] - start[0], center[1] - start[1]] : null };
+          this.setHover(handle);
+          this.updateCursor();
         } else if (this.pointers.size === 2) {
           this.drag = null;
           this.pinch = seedPinch();
@@ -161,11 +201,12 @@
         if (this.drag?.id === event.pointerId) {
           const dx = point[0] - this.drag.start[0], dy = point[1] - this.drag.start[1];
           if (Math.hypot(dx, dy) > 4) this.drag.moved = true;
-          if (this.drag.moved) {
+          if (this.drag.moved && this.drag.handle) this.dragHandle(point);
+          else if (this.drag.moved) {
             this.pan = [this.drag.pan[0] + dx, this.drag.pan[1] + dy];
             this.draw(this.state);
           }
-        }
+        } else if (event.pointerType === "mouse") this.setHover(this.handleAt(point));
         this.callbacks.onPointer?.(this.world(point));
       });
       const finish = (event, allowClick) => {
@@ -175,9 +216,11 @@
         if (this.drag?.id !== event.pointerId) return;
         const point = this.pointer(event);
         const distance = Math.hypot(point[0] - this.drag.start[0], point[1] - this.drag.start[1]);
-        const clicked = allowClick && !this.drag.moved && distance <= 4;
+        // Clicking an existing point while drawing should not stack a second vertex on it.
+        const clicked = allowClick && !this.drag.moved && !this.drag.handle && distance <= 4;
         this.drag = null;
-        canvas.style.cursor = this.state.drawMode ? "crosshair" : "grab";
+        if (event.pointerType !== "mouse") this.setHover(null);
+        this.updateCursor();
         if (clicked && this.state.drawMode) {
           this.callbacks.onAddPoint?.(this.world(point).map(value => Number(value.toFixed(2))));
         }
@@ -185,7 +228,10 @@
       canvas.addEventListener("pointerup", event => finish(event, true));
       canvas.addEventListener("pointercancel", event => finish(event, false));
       canvas.addEventListener("lostpointercapture", event => finish(event, false));
-      canvas.addEventListener("pointerleave", () => this.callbacks.onPointer?.(null));
+      canvas.addEventListener("pointerleave", () => {
+        if (!this.drag) this.setHover(null);
+        this.callbacks.onPointer?.(null);
+      });
     }
 
     /** Redraw the current scene; only device-pixel scaling is delegated to the canvas transform. */
@@ -207,21 +253,27 @@
       this.scale = Math.min(this.width / 10.5, this.height / 9) * this.zoomFactor;
       this.step = tickStep(55 / this.scale);
       this.colors = state.dark ? dark : light;
-      this.occupied = [];
+      this.labels = [];
+      this.markers = [];
       this.ctx.fillStyle = this.colors.paper;
       this.ctx.fillRect(0, 0, this.width, this.height);
-      this.canvas.style.cursor = this.drag?.moved ? "grabbing" : state.drawMode ? "crosshair" : "grab";
+      if (this.hover) this.hover = state.handles?.find(handle => sameHandle(handle, this.hover)) || null;
+      this.updateCursor();
 
       this.grid();
       if (state.layers.grid) this.warpedGrid(state.matrix);
       this.axes();
-      if (state.layers.eigen) this.eigenLines(state.eigen);
       const points = state.points.map(p => this.screen(p));
       const mapped = state.points.map(p => this.screen(lab.math.transformPoint(state.matrix, p)));
       if (state.layers.ghost) this.polygon(points, true);
       this.polygon(mapped, false);
-      if (state.layers.basis) this.basis(state.matrix);
+      // Labels claim space in this order, so the points being edited are named first.
+      this.handles(state.handles || []);
+      if (state.pairs) this.pointPairs(state.pairs);
       if (state.layers.labels) this.vertexLabels(mapped);
+      if (state.layers.basis) this.basis(state.matrix);
+      if (state.layers.eigen) this.eigenLines(state.eigen);
+      this.placeLabels();
     }
 
     line(from, to, color, width = 1) {
@@ -315,19 +367,22 @@
         this.line([x, oy - 3], [x, oy + 3], colors.axis);
         ctx.textAlign = "center";
         ctx.fillText(numberLabel(value), x, oy + 14);
+        this.markers.push([x, oy + 14]);
       }, (y, value) => {
         if (!value || y < 22 || y > height - 16) return;
         this.line([ox - 3, y], [ox + 3, y], colors.axis);
         ctx.textAlign = "right";
         ctx.fillText(numberLabel(value), ox - 8, y);
+        this.markers.push([ox - 13, y]);
       });
       ctx.textAlign = "right";
       ctx.fillText("0", ox - 7, oy + 13);
+      this.markers.push([ox - 11, oy + 13]);
       this.line([width - 9, oy - 4], [width - 2, oy], colors.axis, 1.3);
       this.line([width - 9, oy + 4], [width - 2, oy], colors.axis, 1.3);
       this.line([ox - 4, 9], [ox, 2], colors.axis, 1.3);
       this.line([ox + 4, 9], [ox, 2], colors.axis, 1.3);
-      ctx.font = 'italic bold 15px Georgia, serif';
+      ctx.font = axisFont;
       ctx.fillStyle = colors.axis;
       ctx.fillText("x", width - 8, oy - 13);
       ctx.textAlign = "left";
@@ -351,6 +406,7 @@
       ctx.setLineDash(ghost ? [6, 5] : []);
       ctx.stroke();
       ctx.setLineDash([]);
+      this.markers.push(...points);
       for (const [x, y] of points) {
         ctx.beginPath();
         ctx.arc(x, y, ghost ? 2.5 : 4, 0, 2 * Math.PI);
@@ -361,37 +417,56 @@
       }
     }
 
-    /** Draw one label near its anchor. Prefer an unoccupied on-screen position. */
+    /** Queue a label. All labels are placed together once every point is on the plot. */
     label(text, anchor, offsets, color, background, badge = false) {
+      this.labels.push({ text, anchor, offsets, color, background, badge });
+    }
+
+    /**
+     * Try each label's preferred offsets, then positions all around its anchor, and keep
+     * the one that covers the least of the placed labels, plotted points, and axis numbers.
+     * A zero horizontal offset centers the label over its anchor.
+     */
+    placeLabels() {
       const { ctx } = this;
+      const around = [[0, -20], [0, 20], [11, 0], [-11, 0], [9, -30], [-9, -30], [9, 30], [-9, 30], [0, -38], [0, 38]];
+      const taken = this.markers.filter(finitePoint).map(([x, y]) => ({ x: x - 5, y: y - 5, w: 10, h: 10 }));
+      const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
+        Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
       ctx.font = labelFont;
-      const width = Math.ceil(ctx.measureText(text).width) + (badge ? 14 : 8);
-      const height = badge ? 20 : 17;
-      const intersects = (a, b) =>
-        a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-      const positions = offsets.map(([x, y]) => ({
-        x: anchor[0] + x - (x < 0 ? width : 0),
-        y: anchor[1] + y - height / 2, w: width, h: height
-      }));
-      const onScreen = p => p.x >= 1 && p.y >= 1 && p.x + width < this.width && p.y + height < this.height;
-      const visible = positions.filter(onScreen);
-      if (!visible.length) return;
-      const pos = visible.find(p => this.occupied.every(box => !intersects(p, box))) || visible[0];
-      this.occupied.push(pos);
-      ctx.fillStyle = background;
-      ctx.beginPath();
-      ctx.roundRect(pos.x, pos.y, width, height, badge ? 9 : 4);
-      ctx.fill();
-      ctx.fillStyle = color;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(text, pos.x + width / 2, pos.y + height / 2 + 0.5);
+      for (const { text, anchor, offsets, color, background, badge } of this.labels) {
+        const [ax, ay] = anchor;
+        if (!finitePoint(anchor) || ax < 0 || ay < 0 || ax > this.width || ay > this.height) continue;
+        const w = Math.ceil(ctx.measureText(text).width) + (badge ? 14 : 8), h = badge ? 21 : 18;
+        let best = null, least = Infinity;
+        for (const [dx, dy] of [...offsets, ...around]) {
+          const box = { x: ax + dx - (dx < 0 ? w : dx === 0 ? w / 2 : 0), y: ay + dy - h / 2, w, h };
+          if (box.x < 1 || box.y < 1 || box.x + w > this.width - 1 || box.y + h > this.height - 1) continue;
+          const covered = taken.reduce((total, other) => total + overlap(box, other), 0);
+          if (covered < least) { least = covered; best = box; }
+          if (!covered) break;
+        }
+        if (!best) continue;
+        taken.push(best);
+        ctx.fillStyle = background;
+        ctx.beginPath();
+        ctx.roundRect(best.x, best.y, w, h, badge ? 9 : 4);
+        ctx.fill();
+        ctx.fillStyle = color;
+        ctx.fillText(text, best.x + w / 2, best.y + h / 2 + 0.5);
+      }
     }
 
     vertexLabels(points) {
       if (!points.length || !points.every(finitePoint)) return;
       const center = points.reduce(([x, y], p) => [x + p[0] / points.length, y + p[1] / points.length], [0, 0]);
+      // In Solve, P1–P3 already name V1–V3 while they sit on the same points.
+      const { pairs } = this.state;
+      const named = index => pairs && index < 3 ? [pairs.from[index], pairs.to[index]].map(p => this.screen(p)) : [];
       points.forEach((p, index) => {
+        if (named(index).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 6)) return;
         const dx = p[0] < center[0] ? -7 : 7, dy = p[1] < center[1] ? -12 : 12;
         this.label("V" + (index + 1), p,
           [[dx, dy], [-dx, dy], [dx, -dy], [-dx, -dy], [dx, 2.5 * dy], [-dx, -2.5 * dy]],
@@ -428,9 +503,64 @@
           ctx.strokeStyle = color;
           ctx.stroke();
         }
+        this.markers.push(tip);
         this.label(symbol + " (" + numberLabel(x) + ", " + numberLabel(y) + ")",
           tip, offsets, color, colors.paper);
       }
+    }
+
+    /** Enlarge the points that can be dragged. The active one shows its exact coordinates. */
+    handles(handles) {
+      const { ctx, colors, hover } = this;
+      for (const handle of handles) {
+        const at = this.screen(handle.point);
+        if (!finitePoint(at)) continue;
+        const active = sameHandle(handle, hover);
+        const color = handle.kind === "vertex" ? colors.axis : colors.pair;
+        if (active) {
+          ctx.globalAlpha = 0.2;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(...at, 16, 0, 2 * Math.PI);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          this.label(handle.name + " (" + handle.point.map(numberLabel).join(", ") + ")", at,
+            [[0, -28], [0, 28], [18, 0], [-18, 0]], colors.paper, color, true);
+        }
+        if (handle.kind !== "vertex") continue;
+        ctx.beginPath();
+        ctx.arc(...at, 6, 0, 2 * Math.PI);
+        ctx.fillStyle = colors.paper;
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+
+    /** Link each starting point of the Solve tab to a ring where it should land. */
+    pointPairs({ from, to }) {
+      const { ctx, colors, hover } = this;
+      const offsets = [[9, -13], [-9, -13], [9, 13], [-9, 13]];
+      from.forEach((point, i) => {
+        const start = this.screen(point), end = this.screen(to[i]);
+        if (!finitePoint(start) || !finitePoint(end)) return;
+        ctx.setLineDash([2, 5]);
+        this.line(start, end, colors.pair, 1.6);
+        ctx.setLineDash([]);
+        ctx.fillStyle = ctx.strokeStyle = colors.pair;
+        ctx.beginPath();
+        ctx.arc(...start, 5, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(...end, 9, 0, 2 * Math.PI);
+        ctx.stroke();
+        this.markers.push(start, end);
+        const named = (kind, index) => sameHandle(hover, { kind, index });
+        if (!named("from", i)) this.label("P" + (i + 1), start, offsets, colors.pair, colors.paper);
+        if (!named("to", i)) this.label("P" + (i + 1) + "′", end, offsets, colors.paper, colors.pair, true);
+      });
     }
 
     /** Real eigenvectors span invariant lines of the linear part through (0,0). */
