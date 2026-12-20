@@ -214,4 +214,104 @@ test('Missing, nonnumeric, nonfinite, and out-of-domain inputs are rejected', ()
   assert.throws(() => math.interpolate(I, I, 1.2), RangeError);
 });
 
+/** Apply the recorded operations by hand and compare with each recorded matrix. */
+function replay(start, steps) {
+  const rows = start.map(row => [...row]);
+  for (const {type, row, source, factor, matrix} of steps) {
+    if (type === 'swap') [rows[row], rows[source]] = [rows[source], rows[row]];
+    if (type === 'scale') rows[row] = rows[row].map(value => value * factor);
+    if (type === 'add') rows[row] = rows[row].map((value, j) => value + factor * rows[source][j]);
+    near(rows, matrix, 1e-9);
+  }
+}
+
+test('Gauss-Jordan elimination solves a system and records valid row operations', () => {
+  // 2x + y − z = 8, −3x − y + 2z = −11, −2x + y + 2z = −3 has the solution (2, 3, −1).
+  const system = [[2, 1, -1, 8], [-3, -1, 2, -11], [-2, 1, 2, -3]];
+  const result = math.rowReduce(system, 3);
+  assert.equal(result.kind, 'unique');
+  assert.deepEqual(result.pivots, [0, 1, 2]);
+  near(result.matrix, [[1, 0, 0, 2], [0, 1, 0, 3], [0, 0, 1, -1]]);
+  near(result.steps.at(-1).matrix, result.matrix);
+  replay(system, result.steps);
+  near(system, [[2, 1, -1, 8], [-3, -1, 2, -11], [-2, 1, 2, -3]]);
+});
+
+test('Row reduction swaps past a zero pivot and leaves a reduced matrix alone', () => {
+  const swapped = math.rowReduce([[0, 1, 5], [1, 0, 4]], 2);
+  assert.deepEqual(swapped.steps.map(step => step.type), ['swap']);
+  near(swapped.matrix, [[1, 0, 4], [0, 1, 5]]);
+  assert.equal(math.rowReduce([[1, 0, 4], [0, 1, 5]], 2).steps.length, 0);
+});
+
+test('Dependent systems are classified as infinite or inconsistent', () => {
+  const infinite = math.rowReduce([[1, 2, 3], [2, 4, 6]], 2);
+  assert.equal(infinite.kind, 'infinite');
+  assert.equal(infinite.rank, 1);
+  near(infinite.matrix, [[1, 2, 3], [0, 0, 0]]);
+  const none = math.rowReduce([[1, 2, 3], [2, 4, 7]], 2);
+  assert.equal(none.kind, 'none');
+  assert.equal(none.contradiction, 1);
+  // The second column has no pivot, so the third variable still receives one.
+  assert.deepEqual(math.rowReduce([[1, 2, 0, 3], [2, 4, 1, 7]], 3).pivots, [0, 2]);
+});
+
+test('Three point pairs recover the affine map that produced them', () => {
+  const maps = [math.identity(), math.translation(3, -2), math.rotation(37), math.shear(1.5, -0.25),
+    math.reflection('custom', 20), math.scaling(1, 0), math.affine(2, -1, 4, 0.5, 3, -6)];
+  const triangles = [[[0, 0], [1, 0], [0, 1]], [[-2.5, -1.5], [0.5, -1.5], [0.5, 0.5]],
+    [[1000, 1000], [1001, 1000], [1000, 1001]]];
+  for (const map of maps) {
+    for (const from of triangles) {
+      const to = from.map(point => math.transformPoint(map, point));
+      const result = math.solveAffine(from, to);
+      assert.equal(result.reduction.kind, 'unique');
+      near(from.map(point => math.transformPoint(result.map, point)), to, 1e-9);
+      near(result.map, map, 1e-6);
+      replay(result.augmented, result.reduction.steps);
+    }
+  }
+});
+
+test('Collinear starting points have no unique affine map', () => {
+  for (const offset of [0, 0.1, 1e6]) {
+    const line = [0, 1, 2].map(k => [offset + 0.1 * k, offset + 0.3 * k]);
+    const fits = math.solveAffine(line, [[0, 0], [1, 1], [2, 2]]);
+    assert.equal(fits.reduction.kind, 'infinite');
+    assert.equal(fits.map, null);
+    const bends = math.solveAffine(line, [[0, 0], [1, 1], [2, 5]]);
+    assert.equal(bends.reduction.kind, 'none');
+    assert.equal(bends.map, null);
+  }
+  assert.equal(math.solveAffine([[1, 1], [1, 1], [1, 1]], [[2, 2], [2, 2], [2, 2]]).reduction.rank, 1);
+});
+
+test('The solver recovers 2,000 random maps and spots collinear starting points', () => {
+  // A fixed seed gives the same cases on every run. Half units keep the area test exact.
+  let seed = 18;
+  const random = () => { seed = seed * 48271 % 2147483647; return seed / 2147483647; };
+  const half = () => Math.round((random() * 10 - 5) * 2) / 2;
+  const point = () => [half(), half()];
+  let collinear = 0;
+  for (let i = 0; i < 2000; i++) {
+    const from = [point(), point(), point()];
+    const map = math.affine(half(), half(), half(), half(), half(), half());
+    const {map: found, reduction} = math.solveAffine(from, from.map(p => math.transformPoint(map, p)));
+    if (math.area(from) === 0) {
+      collinear++;
+      assert.equal(reduction.kind, 'infinite');
+    } else near(found, map, 1e-9);
+  }
+  assert.ok(collinear > 0 && collinear < 200);
+});
+
+test('Solver inputs are validated', () => {
+  const points = [[0, 0], [1, 0], [0, 1]];
+  assert.throws(() => math.solveAffine(points.slice(1), points), TypeError);
+  assert.throws(() => math.solveAffine(points, [[0, 0], [1, NaN], [0, 1]]), TypeError);
+  assert.throws(() => math.rowReduce([], 1), TypeError);
+  assert.throws(() => math.rowReduce([[1, 2], [3]], 1), TypeError);
+  assert.throws(() => math.rowReduce([[1, 2]], 3), RangeError);
+});
+
 console.log(`\n${passed} math tests passed.`);

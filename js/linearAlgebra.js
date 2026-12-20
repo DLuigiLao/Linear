@@ -7,6 +7,8 @@
   'use strict';
 
   const EPSILON = 1e-9;
+  /** Relative size below which a difference is treated as rounding residue. */
+  const ROUNDOFF = 1e-12;
 
   function checkNumbers(values) {
     if (!values.every(Number.isFinite)) {
@@ -205,9 +207,91 @@
     return from.map((row, i) => row.map((value, j) => (1 - t) * value + t * to[i][j]));
   }
 
+  /** Gauss–Jordan elimination on an augmented matrix [A | B], where the first
+   * `variables` columns belong to A. Each pivot is the largest remaining entry in
+   * its column (partial pivoting), so multipliers below it never exceed 1 in size.
+   * Every row operation is recorded with its pivot column and the matrix it produced. */
+  function rowReduce(augmented, variables) {
+    if (!Array.isArray(augmented) || !Array.isArray(augmented[0])) {
+      throw new TypeError('Expected a matrix with at least one row.');
+    }
+    const width = augmented[0].length;
+    if (!Number.isInteger(variables) || variables < 1 || variables > width) {
+      throw new RangeError('The number of variables must fit inside the matrix.');
+    }
+    for (const row of augmented) checkVector(row, width);
+
+    const rows = augmented.map(row => [...row]);
+    const cutoff = rows[0].map((_, column) =>
+      ROUNDOFF * Math.max(...rows.map(row => Math.abs(row[column]))));
+    const pivots = [];
+    const steps = [];
+    const record = operation => {
+      checkNumbers(rows.flat());
+      steps.push({...operation, matrix: rows.map(row => [...row])});
+    };
+
+    for (let column = 0; column < variables && pivots.length < rows.length; column++) {
+      const target = pivots.length;
+      let best = target;
+      for (let i = target + 1; i < rows.length; i++) {
+        if (Math.abs(rows[i][column]) > Math.abs(rows[best][column])) best = i;
+      }
+      if (Math.abs(rows[best][column]) <= cutoff[column]) continue; // Free variable.
+
+      if (best !== target) {
+        [rows[target], rows[best]] = [rows[best], rows[target]];
+        record({type: 'swap', row: target, source: best, column});
+      }
+      const pivot = rows[target][column];
+      if (pivot !== 1) {
+        rows[target] = rows[target].map(value => value / pivot);
+        record({type: 'scale', row: target, factor: 1 / pivot, column});
+      }
+      for (let i = 0; i < rows.length; i++) {
+        const multiple = rows[i][column];
+        if (i === target || multiple === 0) continue;
+        rows[i] = rows[i].map((value, j) => {
+          const product = multiple * rows[target][j];
+          const difference = value - product;
+          // Rows below the pivot still have their original units, so compare them
+          // with the column too. This keeps collinear points far from 0 collinear.
+          const residue = Math.max(ROUNDOFF * Math.max(Math.abs(value), Math.abs(product)),
+            i > target ? cutoff[j] : 0);
+          return Math.abs(difference) <= residue ? 0 : difference;
+        });
+        record({type: 'add', row: i, source: target, factor: -multiple, column});
+      }
+      pivots.push(column);
+    }
+
+    // A row [0 … 0 | b] with b ≠ 0 states the contradiction 0 = b.
+    const contradiction = rows.findIndex((row, i) => i >= pivots.length &&
+      row.some((value, j) => j >= variables && Math.abs(value) > cutoff[j]));
+    const kind = contradiction >= 0 ? 'none' : pivots.length === variables ? 'unique' : 'infinite';
+    return {matrix: rows, pivots, rank: pivots.length, kind, contradiction, steps};
+  }
+
+  /** Find the affine map that sends three points to three images. Every pair gives
+   * a·x + b·y + tx = x′ and c·x + d·y + ty = y′. Both systems share the coefficient
+   * rows [x, y, 1], so one reduction of [x y 1 | x′ y′] solves for all six entries.
+   * The solution is unique exactly when the starting points are not collinear. */
+  function solveAffine(from, to) {
+    for (const points of [from, to]) {
+      if (!Array.isArray(points) || points.length !== 3) throw new TypeError('Expected three points.');
+      for (const point of points) checkVector(point, 2);
+    }
+    const augmented = from.map(([x, y], i) => [x, y, 1, ...to[i]]);
+    const reduction = rowReduce(augmented, 3);
+    // Keep 12 significant digits so 0.9999999999999996 is reported as 1.
+    const solution = column => reduction.matrix.map(row => Number(row[column].toPrecision(12)));
+    const map = reduction.kind === 'unique' ? affine(...solution(3), ...solution(4)) : null;
+    return {augmented, reduction, map};
+  }
+
   const math = Object.freeze({EPSILON, affine, identity, translation, scaling, shear,
     rotation, reflection, multiply, multiplyVector, transformPoint, compose, determinant,
-    inverse, area, eigen, interpolate});
+    inverse, area, eigen, interpolate, rowReduce, solveAffine});
   root.ShapeLab = root.ShapeLab || {};
   root.ShapeLab.math = math;
   if (typeof module === 'object' && module.exports) module.exports = math;

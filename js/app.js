@@ -23,6 +23,18 @@
     return value.toFixed(2);
   }
 
+  /** Join terms such as [[2, "a"], [−1, "b"], [3, ""]] into 2a − b + 3, leaving out zero terms. */
+  function expression(terms) {
+    const pieces = [];
+    for (const [value, variable] of terms) {
+      if (value === 0) continue;
+      const sign = value < 0 ? "−" : "+", magnitude = Math.abs(value);
+      const factor = variable && magnitude === 1 ? "" : format(magnitude);
+      pieces.push((pieces.length ? " " + sign + " " : value < 0 ? "−" : "") + factor + variable);
+    }
+    return pieces.join("") || "0";
+  }
+
   function element(tag, className, text) {
     const result = document.createElement(tag);
     if (className) result.className = className;
@@ -74,7 +86,7 @@
       };
     }
     const lines = values.map((value, i) =>
-      "λ" + (i === 0 ? "₁" : "₂") + " = " + format(value.real) + "   v = " + pair(vectors[i]));
+      "λ" + (i === 0 ? "₁" : "₂") + " = " + format(value.real) + ", v = " + pair(vectors[i]));
     return { lines, note: "Each direction stays on its line through the origin." };
   }
 
@@ -154,6 +166,7 @@
     const badge = node("orientation");
     const singular = Math.abs(state.determinant) < app.math.EPSILON;
     const status = singular ? "singular" : (state.determinant < 0 ? "flipped" : "preserved");
+    badge.dataset.term = singular ? "singular" : "orientation";
     badge.classList.remove("singular", "flipped", "preserved");
     badge.classList.add("status-badge", status);
     badge.textContent = { singular: "Singular / Collapsed", flipped: "Orientation Flipped",
@@ -223,7 +236,7 @@
     link.remove();
   }
 
-  app.inspector = Object.freeze({ format, render, copySummary, exportPng });
+  app.inspector = Object.freeze({ format, expression, render, copySummary, exportPng });
 })(globalThis.ShapeLab = globalThis.ShapeLab || {});
 
 /* The controls own one ordered list of saved steps and one optional live preview. */
@@ -231,6 +244,8 @@
   "use strict";
   const math = lab.math;
   const shapes = lab.shapes;
+  const solver = lab.solver;
+  const guide = lab.guide;
   const format = lab.inspector.format;
   const byId = id => document.getElementById(id);
   const paths = {
@@ -257,6 +272,8 @@
     copy: "M8 4h11v13h-3 M4 8h11v13H4z", undo: "M4 5v6h6 M4 11l3-3a7 7 0 1 1 0 10",
     mouse: "M6 9a6 6 0 0 1 12 0v6a6 6 0 0 1-12 0z M12 5v5",
     up: "M12 19V5m-6 6 6-6 6 6", down: "M12 5v14m-6-6 6 6 6-6",
+    help: "M8.6 9.2a3.4 3.4 0 1 1 5.2 2.9c-1.2.8-1.8 1.4-1.8 2.7 M12 18.6v.1", close: "m6 6 12 12M18 6 6 18",
+    bulb: "M9 18h6m-5 3h4 M12 3a6 6 0 0 0-3.7 10.7c.8.7 1.2 1.4 1.2 2.3h5c0-.9.4-1.6 1.2-2.3A6 6 0 0 0 12 3z",
     delete: "M4 6h16M8 6V3h8v3M6 6l1 15h10l1-15M10 10v7m4-7v7"
   };
   /** Small, local line icons keep every control usable while the computer is offline. */
@@ -266,17 +283,28 @@
   document.querySelectorAll("[data-icon]").forEach(el => { el.innerHTML = icon(el.dataset.icon); });
 
   const specs = {
-    translation: { label: "Translate", title: "Translation", defaults: [3, 2], fields: [["Horizontal shift (tₓ)", -6, 6], ["Vertical shift (tᵧ)", -6, 6]], make: math.translation },
-    rotation: { label: "Rotate", title: "Rotation", defaults: [45], fields: [["Angle (degrees)", -180, 180]], make: math.rotation },
-    scaling: { label: "Scale", title: "Scaling", defaults: [1.5, 1.5], fields: [["Horizontal factor (sₓ)", -3, 3], ["Vertical factor (sᵧ)", -3, 3]], make: math.scaling },
-    shear: { label: "Shear", title: "Shear", defaults: [1, 0], fields: [["Horizontal shear (kₓ)", -3, 3], ["Vertical shear (kᵧ)", -3, 3]], make: math.shear },
-    reflection: { label: "Reflect", title: "Reflection", defaults: [45], fields: [["Line angle (degrees)", -180, 180]] },
-    custom: { label: "Matrix", title: "Custom affine matrix", defaults: [1, 0, 0, 0, 1, 0], make: math.affine }
+    translation: { label: "Translate", title: "Translation", defaults: [3, 2], fields: [["Horizontal shift (tₓ)", -6, 6], ["Vertical shift (tᵧ)", -6, 6]], make: math.translation,
+      about: "Slides every point by the same amount." },
+    rotation: { label: "Rotate", title: "Rotation", defaults: [45], fields: [["Angle (degrees)", -180, 180]], make: math.rotation,
+      about: "Turns the shape around the origin (0, 0). Positive angles go counterclockwise." },
+    scaling: { label: "Scale", title: "Scaling", defaults: [1.5, 1.5], fields: [["Horizontal factor (sₓ)", -3, 3], ["Vertical factor (sᵧ)", -3, 3]], make: math.scaling,
+      about: "Stretches or shrinks the shape from the origin. A negative factor also flips it." },
+    shear: { label: "Shear", title: "Shear", defaults: [1, 0], fields: [["Horizontal shear (kₓ)", -3, 3], ["Vertical shear (kᵧ)", -3, 3]], make: math.shear,
+      about: "Leans the shape. The farther a point is from the axis, the more it slides." },
+    reflection: { label: "Reflect", title: "Reflection", defaults: [45], fields: [["Line angle (degrees)", -180, 180]],
+      about: "Flips the shape like a mirror. Each mirror line goes through the origin." },
+    custom: { label: "Matrix", title: "Custom affine matrix", defaults: [1, 0, 0, 0, 1, 0], make: math.affine,
+      about: "Type your own matrix. The first two columns are where î and ĵ land, and the third slides the shape." }
   };
   const axes = { x: "x-axis", y: "y-axis", origin: "Origin", diagonal: "y = x", "anti-diagonal": "y = −x", custom: "Custom line through origin" };
   function step(type, values = specs[type].defaults, axis = "x") {
     return { type, values: [...values], axis, enabled: true };
   }
+  /** An untouched default preview, which the Solve tab may set aside. */
+  function starterStep(values) {
+    return { ...step("translation", values), starter: true };
+  }
+  const tabs = ["transform", "pipeline", "shape", "solve"];
   const defaultLayers = { grid: false, basis: true, ghost: true, labels: true, eigen: false };
   const presets = {
     order: { label: "Non-commutativity", shape: "square", steps: () => [step("rotation", [90]), step("translation", [3, 1])] },
@@ -293,22 +321,32 @@
   }
   function initialState() {
     return {
-      steps: [], draft: step("translation"), editIndex: -1, tab: "transform",
+      steps: [], draft: starterStep(), editIndex: -1, tab: "transform",
       shape: "house", points: shapes.getPreset("house"), selectedVertex: 0,
-      t: 1, drawMode: false, dark: loadTheme(), layers: { ...defaultLayers }
+      t: 1, drawMode: false, dark: loadTheme(), layers: { ...defaultLayers }, solve: null
     };
   }
   let state = initialState();
   let playback = 0;
   let toastTimer = 0;
   const editable = () => state.draft || state.steps[state.editIndex];
-  const activeSteps = () => [...state.steps, ...(state.draft ? [state.draft] : [])].filter(s => s.enabled);
+  /** The Solve tab works on top of the kept steps and any transformation being edited. */
+  function stepsBeforeSolution() {
+    const draft = state.draft && !(state.tab === "solve" && state.draft.starter) ? [state.draft] : [];
+    return [...state.steps, ...draft].filter(s => s.enabled);
+  }
+  /** A solution is only previewed while its tab is open, so browsing tabs never edits the pipeline. */
+  function activeSteps() {
+    const preview = state.tab === "solve" && state.solve?.preview;
+    return preview ? [...stepsBeforeSolution(), preview] : stepsBeforeSolution();
+  }
   function matrixOf(s) {
     if (s.type === "reflection") return math.reflection(s.axis, s.values[0]);
     return specs[s.type].make(...s.values);
   }
   function describe(s) {
     if (s.inverseStep) return "Inverse matrix";
+    if (s.solvedStep) return "Solved matrix";
     const params = s.type === "reflection" ? (s.axis === "custom" ? format(s.values[0]) + "°" : axes[s.axis]) :
       s.values.map(v => format(v)).join(", ") + (s.type === "rotation" ? "°" : "");
     return specs[s.type].title + " (" + params + ")";
@@ -337,6 +375,7 @@
     onPointer(point) {
       byId("pointer-position").textContent = point ? "x " + point[0].toFixed(2) + "   y " + point[1].toFixed(2) : "x —   y —";
     },
+    onDragPoint: dragPoint,
     onAddPoint(point) { changePoints(shapes.addPoint(state.points, point)); }
   });
 
@@ -354,6 +393,22 @@
     return { matrix, points, transformed, determinant, inverse, eigen, areaOriginal, areaTransformed, t,
       vertexIndex: state.selectedVertex, stepsDescription: steps.map(describe).join(" → ") };
   }
+  /** Corners move in Shape. In Solve, targets come first because a start can share their position. */
+  function dragHandles() {
+    const list = (kind, points, name) => points.map((point, index) => ({ kind, index, point, name: name(index + 1) }));
+    if (state.tab === "shape") return list("vertex", state.points, n => "V" + n);
+    if (state.tab !== "solve") return [];
+    return [...list("to", state.solve.to, n => "P" + n + "′"), ...list("from", state.solve.from, n => "P" + n)];
+  }
+  function dragPoint({ kind, index }, point) {
+    if (kind === "vertex") {
+      if (moveVertex(index, point)) renderShape();
+    } else {
+      setPair(kind, index, point);
+      solver.renderPairs(byId("pair-rows"), state.solve, updatePair);
+      refreshSolution();
+    }
+  }
   function setFill(range) {
     const percent = 100 * (range.valueAsNumber - Number(range.min)) / (Number(range.max) - Number(range.min));
     range.style.setProperty("--fill", percent + "%");
@@ -362,7 +417,8 @@
     const steps = activeSteps();
     const frame = frameData(steps, state.t);
     lab.inspector.render(frame);
-    renderer.draw({ ...frame, layers: state.layers, drawMode: state.drawMode, dark: state.dark });
+    renderer.draw({ ...frame, layers: state.layers, drawMode: state.drawMode, dark: state.dark,
+      pairs: state.tab === "solve" ? state.solve : null, handles: dragHandles() });
     byId("progress").value = state.t;
     setFill(byId("progress"));
     byId("progress-readout").textContent = state.t.toFixed(2);
@@ -387,27 +443,17 @@
     byId("pipeline-count").textContent = state.steps.length || "";
     byId("workspace-status").textContent = state.drawMode ? "Drawing vertices" : playback ? "Playing transformation" : "Workspace ready";
     const s = editable();
-    if (s) updateMapping(s);
+    if (s) writeEquations("point-mapping", matrixOf(s));
   }
-  function updateMapping(s) {
-    const m = matrixOf(s);
-    const equations = m.slice(0, 2).map(([a, b, shift], row) => {
-      const pieces = [];
-      for (const [value, variable] of [[a, "x"], [b, "y"], [shift, ""]]) {
-        if (value === 0) continue;
-        const sign = value < 0 ? "−" : "+";
-        const magnitude = Math.abs(value);
-        const factor = variable && magnitude === 1 ? "" : format(magnitude);
-        pieces.push((pieces.length ? " " + sign + " " : value < 0 ? "−" : "") + factor + variable);
-      }
-      return (row ? "y′" : "x′") + " = " + (pieces.join("") || "0");
-    });
+  function writeEquations(id, m) {
+    const equations = m.slice(0, 2).map(([a, b, shift], row) =>
+      (row ? "y′" : "x′") + " = " + lab.inspector.expression([[a, "x"], [b, "y"], [shift, ""]]));
     const rows = equations.map(text => {
       const row = document.createElement("span");
       row.textContent = text;
       return row;
     });
-    byId("point-mapping").replaceChildren(...rows);
+    byId(id).replaceChildren(...rows);
   }
   function playbackButton(playing) {
     const button = byId("play");
@@ -457,8 +503,10 @@
     pause();
     state.t = 1;
     if (input !== number) number.value = value;
-    if (s.inverseStep) {
+    delete s.starter;
+    if (s.inverseStep || s.solvedStep) {
       delete s.inverseStep;
+      delete s.solvedStep;
       byId("editor-title").textContent = specs.custom.title;
     }
     if (slider) { slider.value = value; setFill(slider); }
@@ -494,7 +542,8 @@
     const s = editable();
     if (!s) return;
     const spec = specs[s.type], host = byId("parameters");
-    byId("editor-title").textContent = s.inverseStep ? "Inverse matrix" : spec.title;
+    byId("editor-title").textContent = s.inverseStep || s.solvedStep ? describe(s) : spec.title;
+    byId("editor-about").textContent = spec.about;
     byId("edit-state").textContent = state.draft ? "Preview" : "Step " + (state.editIndex + 1);
     byId("commit-label").textContent = state.draft ? "Add to pipeline" : "Done editing";
     byId("commit").firstElementChild.innerHTML = icon(state.draft ? "plus" : "layers");
@@ -547,11 +596,13 @@
     }
     if (name === "transform" && !editable()) {
       if (state.steps.length) state.editIndex = state.steps.length - 1;
-      else state.draft = step("translation");
+      else state.draft = starterStep();
     }
+    // Entering or leaving Solve changes which steps are on the timeline.
+    if (name !== state.tab && [name, state.tab].includes("solve")) { pause(); state.t = 1; }
     state.tab = name;
     document.querySelector(".control-scroll").scrollTop = 0;
-    for (const t of ["transform", "pipeline", "shape"]) {
+    for (const t of tabs) {
       const selected = t === name;
       byId("tab-" + t).setAttribute("aria-selected", String(selected));
       byId("tab-" + t).tabIndex = selected ? 0 : -1;
@@ -560,11 +611,17 @@
     if (name === "transform") renderEditor();
     if (name === "pipeline") renderStack();
     if (name === "shape") renderShape();
+    if (name === "solve") openSolver();
+    byId("legend-pairs").hidden = byId("reduction").hidden = name !== "solve";
+    document.querySelector(".workspace").classList.toggle("solving", name === "solve");
+    byId("drag-hint").textContent = ["shape", "solve"].includes(name) ? "Drag points to move them, or the plane to pan" : "Drag to pan";
     render();
   }
-  function clearPreset() {
+  /** Forget the chosen example. Its note can stay while steps are only moved or switched off to compare. */
+  function clearPreset(keepNote = false) {
     byId("preset").value = "";
     document.querySelector(".select-caption").textContent = "Educational presets";
+    if (!keepNote) guide.showNote(null);
   }
   function renderStack() {
     const list = byId("step-list");
@@ -586,7 +643,7 @@
       name.onclick = () => { state.editIndex = i; showTab("transform"); };
       toggle.checked = s.enabled;
       toggle.setAttribute("aria-label", "Enable step " + (i + 1));
-      toggle.onchange = () => tryPipeline(() => { s.enabled = toggle.checked; });
+      toggle.onchange = () => tryPipeline(() => { s.enabled = toggle.checked; }, true);
       for (const [action, label] of [["up", "Move up"], ["down", "Move down"], ["delete", "Delete"]]) {
         const button = document.createElement("button");
         button.type = "button";
@@ -601,18 +658,18 @@
             [state.steps[i], state.steps[to]] = [state.steps[to], state.steps[i]];
           }
           state.editIndex = Math.min(i, state.steps.length - 1);
-        });
+        }, action !== "delete");
         item.lastElementChild.append(button);
       }
       list.append(item);
     });
   }
   /** Reordering finite matrices can overflow even if their previous product was finite. */
-  function tryPipeline(change) {
+  function tryPipeline(change, keepNote) {
     pause();
     const before = state.steps.map(s => ({ ...s })), oldEdit = state.editIndex;
     change();
-    try { frameData(activeSteps(), 1); clearPreset(); } catch {
+    try { frameData(activeSteps(), 1); clearPreset(keepNote); } catch {
       state.steps = before;
       state.editIndex = oldEdit;
       notify("The new product exceeds the numeric range.");
@@ -648,7 +705,127 @@
     state.selectedVertex = Math.max(0, Math.min(state.selectedVertex, points.length - 1));
     clearPreset();
     renderShape();
+    if (state.tab === "solve") openSolver();
     render();
+  }
+
+  /** Where V1–V3 are now. Later steps act on these positions, not on the original outline. */
+  function currentVertices() {
+    const matrix = math.compose(stepsBeforeSolution().map(matrixOf));
+    return state.points.slice(0, 3).map(p => math.transformPoint(matrix, p));
+  }
+  /** Start with a quarter turn and a shift. Pairs the user has edited stay as they are. */
+  function openSolver() {
+    if (!state.solve?.edited) {
+      const vertices = currentVertices();
+      const from = vertices.length === 3 ? vertices : [[0, 0], [2, 0], [0, 2]];
+      const example = math.compose([math.rotation(90), math.translation(2, 1)]);
+      state.solve = { from, to: from.map(p => math.transformPoint(example, p)) };
+    }
+    byId("use-vertices").disabled = state.points.length < 3;
+    solver.renderPairs(byId("pair-rows"), state.solve, updatePair);
+    solvePairs();
+  }
+  /** Solve the current pairs and preview a unique solution that stays within numeric range. */
+  function solvePairs() {
+    const { solve } = state;
+    let solution = null, message = "";
+    solve.preview = null;
+    try {
+      solution = math.solveAffine(solve.from, solve.to);
+      if (solution.map) {
+        solve.preview = { ...step("custom", [...solution.map[0], ...solution.map[1]]), solvedStep: true };
+        frameData(activeSteps(), 1);
+      }
+    } catch {
+      solve.preview = solution = null;
+      message = "These values exceed the numeric range. Use smaller coordinates.";
+    }
+    if (solution?.reduction.kind === "none") {
+      message = "No matrix fits. The starting points lie on one line, and no affine map sends them to these landing points.";
+    } else if (solution?.reduction.kind === "infinite") {
+      message = "More than one matrix fits because the starting points lie on one line. Move one of them off the line.";
+    }
+    const invalid = !!byId("pair-rows").querySelector('[aria-invalid="true"]');
+    byId("solve-message").textContent = invalid ? "Enter a finite number. The plot uses the last valid value." : message;
+    byId("add-solution").disabled = invalid || !solve.preview;
+    byId("solve-result").hidden = !solve.preview;
+    if (solve.preview) writeEquations("solve-mapping", solution.map);
+    const count = solution ? solution.reduction.steps.length : 0;
+    byId("solve-count").textContent = count + (count === 1 ? " step" : " steps");
+    if (solution) solver.renderSteps(byId("solve-steps"), solution);
+    else byId("solve-steps").replaceChildren();
+    solve.solution = solution;
+    showStep(solve.atResult ? Infinity : solve.page || 0);
+  }
+  /** Stay on the same page while points move. The result stays open even if the step count changes. */
+  function showStep(page) {
+    const { solve } = state;
+    const back = byId("step-back"), next = byId("step-next");
+    const last = solve.solution ? solve.solution.reduction.steps.length + 1 : 0;
+    solve.page = Math.max(0, Math.min(page, last));
+    if (last) solve.atResult = solve.page === last;
+    back.disabled = solve.page === 0;
+    next.disabled = !solve.solution;
+    next.textContent = last && solve.page === last ? "Start over" : "Next";
+    if (!solve.solution) {
+      byId("step-position").textContent = "";
+      byId("step-view").replaceChildren();
+      byId("step-reason").textContent = "Row reduction is unavailable for these values.";
+      return;
+    }
+    byId("step-position").textContent = solve.page === 0 ? "Setup" : solve.page === last ? "Result" :
+      "Step " + solve.page + " of " + (last - 1);
+    byId("step-reason").textContent = solver.renderStep(byId("step-view"), solve.solution, solve.page);
+  }
+  function setPair(side, index, point) {
+    state.solve[side] = shapes.updatePoint(state.solve[side], index, point);
+    state.solve.edited = true;
+  }
+  function refreshSolution() {
+    pause();
+    state.t = 1;
+    solvePairs();
+    render();
+  }
+  function updatePair(side, index, axis, field) {
+    const value = field.valueAsNumber;
+    field.setAttribute("aria-invalid", String(!Number.isFinite(value)));
+    if (Number.isFinite(value)) {
+      const point = [...state.solve[side][index]];
+      point[axis] = value;
+      setPair(side, index, point);
+    }
+    refreshSolution();
+  }
+  function addSolution() {
+    if (state.draft && !state.draft.starter && byId("commit").disabled) {
+      notify("Correct the highlighted transformation value first.");
+      return;
+    }
+    if (state.draft?.starter) state.draft = null;
+    keepPreview();
+    state.steps.push(state.solve.preview);
+    state.editIndex = state.steps.length - 1;
+    state.solve = null;
+    clearPreset();
+    showTab("pipeline");
+    notify("Solved matrix added as step " + state.steps.length + ".");
+  }
+  /** Move one corner. Returns false and keeps the last valid polygon if the result is out of range. */
+  function moveVertex(index, point) {
+    const old = state.points;
+    state.points = shapes.updatePoint(old, index, point);
+    try { frameData(activeSteps(), 1); } catch {
+      state.points = old;
+      return false;
+    }
+    pause();
+    state.shape = byId("shape-select").value = "custom";
+    document.querySelector(".shape-glyph").innerHTML = icon("customShape");
+    clearPreset();
+    render();
+    return true;
   }
   function renderShape() {
     byId("shape-select").value = state.shape;
@@ -666,23 +843,10 @@
         field.setAttribute("aria-label", "V" + (i + 1) + (axis ? " y" : " x"));
         field.setAttribute("aria-describedby", "shape-error");
         field.oninput = () => {
-          const old = state.points;
           const p = [...state.points[i]];
           p[axis] = field.valueAsNumber;
-          state.points = shapes.updatePoint(old, i, p);
-          try {
-            frameData(activeSteps(), 1);
-            field.setAttribute("aria-invalid", "false");
-          } catch {
-            state.points = old;
-            field.setAttribute("aria-invalid", "true");
-            shapeFeedback();
-            return;
-          }
-          pause();
-          state.shape = byId("shape-select").value = "custom";
-          document.querySelector(".shape-glyph").innerHTML = icon("customShape");
-          clearPreset(); shapeFeedback(); render();
+          field.setAttribute("aria-invalid", String(!moveVertex(i, p)));
+          shapeFeedback();
         };
         row.insertCell().append(field);
       });
@@ -723,7 +887,15 @@
     document.querySelector(".select-caption").textContent = preset.label;
     document.querySelector(".shape-glyph").innerHTML = icon(state.shape);
     document.querySelector(".inspector-scroll").scrollTop = 0;
+    guide.showNote(key);
     renderLayers(); setLayerMenu(false); renderer.recenter(); showTab("pipeline");
+  }
+  /** Begin where the welcome card was told to. Only the example replaces existing work. */
+  function startFrom(choice) {
+    if (choice === "example") loadPreset("order");
+    else showTab(choice === "solve" ? "solve" : "transform");
+    byId("tab-" + state.tab).focus();
+    if (choice !== "solve") play();
   }
 
   Object.entries(specs).forEach(([type, spec]) => {
@@ -746,19 +918,29 @@
     button.onkeydown = e => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
       e.preventDefault();
-      const tabs = ["transform", "pipeline", "shape"];
       let i = tabs.indexOf(state.tab) + (e.key === "ArrowLeft" ? -1 : 1);
       if (e.key === "Home") i = 0;
-      if (e.key === "End") i = 2;
-      showTab(tabs[(i + 3) % 3]); byId("tab-" + state.tab).focus();
+      if (e.key === "End") i = tabs.length - 1;
+      showTab(tabs[(i + tabs.length) % tabs.length]); byId("tab-" + state.tab).focus();
     };
   });
   byId("commit").onclick = () => showTab("pipeline");
   byId("new-step").onclick = () => {
-    pause(); state.draft = step("translation", [0, 0]); state.editIndex = -1; state.t = 1;
+    pause(); state.draft = starterStep([0, 0]); state.editIndex = -1; state.t = 1;
     clearPreset(); showTab("transform");
   };
   byId("undo-matrix").onclick = applyInverse;
+  byId("use-vertices").onclick = () => {
+    state.solve.from = currentVertices();
+    solver.renderPairs(byId("pair-rows"), state.solve, updatePair);
+    refreshSolution();
+  };
+  byId("step-back").onclick = () => showStep(state.solve.page - 1);
+  byId("step-next").onclick = () => {
+    const finished = state.solve.page > state.solve.solution.reduction.steps.length;
+    showStep(finished ? 0 : state.solve.page + 1);
+  };
+  byId("add-solution").onclick = addSolution;
   Object.entries(shapes.presets).forEach(([key, s]) => byId("shape-select").add(new Option(s.name, key)));
   byId("shape-select").add(new Option("Custom polygon", "custom"));
   byId("shape-select").onchange = e => {
@@ -767,7 +949,7 @@
   };
   byId("add-vertex").onclick = () => changePoints(shapes.addPoint(state.points, [0, 0]));
   function updateDrawHelp() {
-    byId("draw-help").textContent = state.drawMode ? "Click the plane to append a vertex. Drag to pan." : "Enable drawing to append vertices in boundary order.";
+    byId("draw-help").textContent = state.drawMode ? "Click the graph to add a corner. Drag to pan." : "Turn this on, then click each corner in order around the shape.";
   }
   byId("draw-mode").onchange = e => {
     state.drawMode = e.target.checked;
@@ -775,6 +957,10 @@
     render();
   };
   byId("preset").onchange = e => loadPreset(e.target.value);
+  byId("help").onclick = () => {
+    const untouched = !state.steps.length && state.shape !== "custom" && state.draft?.starter;
+    guide.openWelcome(!untouched);
+  };
   byId("theme").onclick = () => { state.dark = !state.dark; saveTheme(state.dark); renderTheme(); render(); };
   byId("reset").onclick = () => {
     pause(); state = initialState();
@@ -807,4 +993,5 @@
   renderLayers();
   renderShape();
   showTab("transform");
+  guide.start(startFrom);
 })(globalThis.ShapeLab);

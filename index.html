@@ -10,6 +10,8 @@
   <script defer src="js/linearAlgebra.js"></script>
   <script defer src="js/shapes.js"></script>
   <script defer src="js/renderer.js"></script>
+  <script defer src="js/solver.js"></script>
+  <script defer src="js/guide.js"></script>
   <script defer src="js/app.js"></script>
 </head>
 <body>
@@ -25,6 +27,7 @@
           <option value="collapse">Singular Projection onto Line (det = 0, Collapsed Area)</option>
         </select>
       </label>
+      <button id="help" type="button" class="icon-button" title="Help" aria-label="Help"><span data-icon="help"></span></button>
       <button id="theme" type="button" class="icon-button" title="Switch to dark theme" aria-label="Switch to dark theme" aria-pressed="false"><span data-icon="moon"></span></button>
       <span class="header-divider"></span>
       <button id="reset" type="button" class="subtle-button" aria-label="Reset all" title="Reset all"><span data-icon="reset"></span><span>Reset all</span></button>
@@ -34,7 +37,7 @@
 
   <main>
     <div class="workspace-heading">
-      <div><h1>Shape Transformer</h1><p>Compose transformations and explore their geometry on the coordinate plane.</p></div>
+      <div><h1>Shape Transformer</h1><p>Move, turn and stretch a shape, and see the matrix behind each change.</p></div>
       <div class="shape-indicator"><span class="shape-glyph" data-icon="house"></span><div><span class="eyelabel">Current shape</span><strong id="current-shape">Asymmetric House</strong></div></div>
     </div>
     <div class="workspace">
@@ -44,6 +47,7 @@
           <button id="tab-transform" role="tab" aria-controls="panel-transform" aria-selected="true" data-tab="transform">Transform</button>
           <button id="tab-pipeline" role="tab" aria-controls="panel-pipeline" aria-selected="false" tabindex="-1" data-tab="pipeline">Pipeline<span id="pipeline-count"></span></button>
           <button id="tab-shape" role="tab" aria-controls="panel-shape" aria-selected="false" tabindex="-1" data-tab="shape">Shape</button>
+          <button id="tab-solve" role="tab" aria-controls="panel-solve" aria-selected="false" tabindex="-1" data-tab="solve">Solve</button>
         </div>
         <div class="control-scroll">
           <section id="panel-transform" role="tabpanel" aria-labelledby="tab-transform">
@@ -51,9 +55,10 @@
             <div class="operation-grid" id="operations" role="group" aria-label="Transformation type"></div>
             <div class="control-separator"></div>
             <div class="section-title"><h3 id="editor-title">Translation</h3><span id="edit-state" class="mini-label">Preview</span></div>
+            <p id="editor-about" class="helper"></p>
             <div id="parameters"></div>
             <p id="param-error" class="feedback" role="status"></p>
-            <div class="mapping"><span class="eyelabel">Point mapping</span><div id="point-mapping"></div></div>
+            <div class="mapping"><span class="eyelabel">Point mapping</span><div id="point-mapping" class="equations"></div></div>
             <button id="commit" class="primary full" type="button"><span data-icon="plus"></span><span id="commit-label">Add to pipeline</span></button>
           </section>
           <section id="panel-pipeline" role="tabpanel" aria-labelledby="tab-pipeline" hidden>
@@ -67,17 +72,32 @@
           <section id="panel-shape" role="tabpanel" aria-labelledby="tab-shape" hidden>
             <label for="shape-select" class="eyelabel">Shape preset</label><select id="shape-select" class="field-select"></select>
             <div class="section-title shape-coordinates"><h3>Vertex coordinates</h3></div>
+            <p class="helper">Drag a round corner on the graph, or type exact values.</p>
             <table class="editor-table"><thead><tr><th>Vertex</th><th>x</th><th>y</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="shape-rows"></tbody></table>
             <p class="feedback" id="shape-error" role="status"></p>
             <button type="button" id="add-vertex" class="secondary full"><span data-icon="plus"></span>Add vertex</button>
             <label class="toggle-row"><span>Click canvas to draw</span><input id="draw-mode" type="checkbox"></label>
-            <p id="draw-help" class="helper">Enable drawing to append vertices in boundary order.</p>
+            <p id="draw-help" class="helper"></p>
+          </section>
+          <section id="panel-solve" role="tabpanel" aria-labelledby="tab-solve" hidden>
+            <div class="section-title"><h3>Find the transformation</h3></div>
+            <p class="helper">Drag P1′, P2′ and P3′ to where the points should land, or type exact values. The app finds the matrix that moves them there.</p>
+            <table class="editor-table pair-table"><thead><tr><td></td><th colspan="2" scope="colgroup">Start (x, y)</th><th colspan="2" scope="colgroup">Land (x′, y′)</th></tr></thead><tbody id="pair-rows"></tbody></table>
+            <button id="use-vertices" type="button" class="secondary full"><span data-icon="focus"></span>Start from V1–V3</button>
+            <p id="solve-message" class="feedback" role="status"></p>
+            <div id="solve-result" class="mapping"><span class="eyelabel">Matrix found</span><div id="solve-mapping" class="equations"></div></div>
+            <button id="add-solution" class="primary full" type="button"><span data-icon="plus"></span>Add to pipeline</button>
+            <details class="all-steps"><summary>All row steps <span id="solve-count" class="mini-label"></span></summary><ol id="solve-steps" class="row-steps"></ol></details>
           </section>
         </div>
       </aside>
 
       <section class="panel plot-panel" aria-labelledby="plot-heading">
         <div class="panel-heading"><span class="section-icon" data-icon="plane"></span><h2 id="plot-heading">Coordinate plane</h2><span class="plot-extent" id="vertex-count">5 vertices</span></div>
+        <div id="example-note" class="example-note" role="status" hidden>
+          <span data-icon="bulb"></span><p><strong>What to look for</strong> <span id="example-text"></span></p>
+          <button id="close-note" type="button" class="tool-button" aria-label="Hide this note" title="Hide this note"><span data-icon="close"></span></button>
+        </div>
         <div class="plot-body">
           <canvas id="plane" tabindex="0" aria-label="Original and transformed polygon on a Cartesian grid. Use the Shape tab for coordinates.">View the original and transformed coordinates in the math inspector.</canvas>
           <div class="plot-toolbar" role="group" aria-label="Canvas and animation controls">
@@ -99,22 +119,31 @@
             </fieldset>
           </div>
         </div>
-        <div class="legend" aria-label="Plot legend"><span id="legend-original"><i class="swatch original"></i>Original</span><span><i class="swatch transformed"></i>Transformed</span><span id="legend-basis"><i class="swatch basis"></i>Basis vectors</span><span id="legend-eigen" hidden><i class="swatch eigen"></i>Eigenvectors</span></div>
+        <section id="reduction" class="reduction" aria-labelledby="reduction-heading" hidden>
+          <div class="reduction-head">
+            <h3 id="reduction-heading"><button type="button" class="term" data-term="reduction">Row reduction</button></h3><span id="step-position" class="mini-label"></span>
+            <span class="pivot-key"><i></i><button type="button" class="term" data-term="pivot">Pivot</button></span>
+            <div class="reduction-nav"><button id="step-back" type="button" class="secondary">Back</button><button id="step-next" type="button" class="primary">Next</button></div>
+          </div>
+          <div id="step-view" class="step-view"></div>
+          <p id="step-reason" class="step-reason" role="status"></p>
+        </section>
+        <div class="legend" aria-label="Plot legend"><span id="legend-original"><i class="swatch original"></i>Original</span><span><i class="swatch transformed"></i>Transformed</span><span id="legend-basis"><i class="swatch basis"></i><button type="button" class="term" data-term="basis">Basis vectors</button></span><span id="legend-eigen" hidden><i class="swatch eigen"></i><button type="button" class="term" data-term="eigen">Eigenvectors</button></span><span id="legend-pairs" hidden><i class="swatch pairs"></i>Point targets</span></div>
       </section>
 
       <aside class="panel inspector" aria-labelledby="inspector-heading">
         <div class="panel-heading"><span class="section-icon" data-icon="matrix"></span><h2 id="inspector-heading">Math inspector</h2></div>
         <div class="inspector-scroll">
-          <section class="inspector-section"><div class="section-title"><h3>Composite matrix</h3><span class="mini-label" tabindex="0" title="Homogeneous coordinates write each point as [x, y, 1]ᵀ so a matrix can translate it.">3 × 3</span></div><div class="matrix-display"><span class="math-symbol">M =</span><div id="composite-matrix"></div></div></section>
+          <section class="inspector-section"><div class="section-title"><h3><button type="button" class="term" data-term="composite">Composite matrix</button></h3><button type="button" class="mini-label term" data-term="homogeneous">3 × 3</button></div><div class="matrix-display"><span class="math-symbol">M =</span><div id="composite-matrix"></div></div></section>
           <section class="inspector-section"><h3>Properties</h3>
-            <div class="metric"><span tabindex="0" title="The determinant gives the signed area multiplier of the linear part.">Determinant <i>det(M)</i></span><strong id="determinant"></strong></div>
-            <div id="orientation" class="status-badge"></div>
+            <div class="metric"><span><button type="button" class="term" data-term="determinant">Determinant</button> <i>det(M)</i></span><strong id="determinant"></strong></div>
+            <button id="orientation" type="button" class="status-badge" data-term="orientation"></button>
             <div class="area-box"><div><span>Original area</span><strong id="original-area"></strong></div><div><span>Transformed area</span><strong id="transformed-area"></strong></div></div>
             <p id="area-check" class="area-check"></p>
-            <details><summary title="A singular matrix collapses at least one direction and has no inverse.">Inverse matrix <i>M⁻¹</i></summary><div id="inverse-matrix"></div></details>
-            <details><summary title="An eigenvector is a nonzero direction that the linear part scales by its eigenvalue.">Eigenvalues &amp; eigenvectors</summary><div id="eigen-result"></div></details>
+            <details><summary>Inverse matrix <i>M⁻¹</i></summary><p class="helper" data-definition="inverse"></p><div id="inverse-matrix"></div></details>
+            <details><summary>Eigenvalues &amp; eigenvectors</summary><p class="helper" data-definition="eigen"></p><div id="eigen-result"></div></details>
           </section>
-          <section class="inspector-section vertex-section"><div class="section-title"><h3>Vertex calculation</h3><select id="vertex-select" aria-label="Vertex for calculation"></select></div>
+          <section class="inspector-section vertex-section"><div class="section-title"><h3><button type="button" class="term" data-term="vertex">Vertex</button> calculation</h3><select id="vertex-select" aria-label="Vertex for calculation"></select></div>
             <div id="vertex-calculation"></div>
             <div class="table-scroll"><table class="coords"><thead><tr><th>Vertex</th><th>Original</th><th>Transformed</th></tr></thead><tbody id="coordinate-table"></tbody></table></div>
             <button id="copy-summary" type="button" class="secondary full"><span data-icon="copy"></span>Copy math summary</button>
@@ -122,8 +151,22 @@
         </div>
       </aside>
     </div>
-    <footer><span><i class="ready-dot"></i><span id="workspace-status">Workspace ready</span></span><span class="gesture-hint"><span data-icon="mouse"></span>Drag to pan<span class="mid-dot">·</span>Scroll to zoom</span><span class="cursor-readout" id="pointer-position">x — &nbsp; y —</span></footer>
+    <footer><span><i class="ready-dot"></i><span id="workspace-status">Workspace ready</span></span><span class="gesture-hint"><span data-icon="mouse"></span><span id="drag-hint">Drag to pan</span><span class="mid-dot">·</span>Scroll to zoom</span><span class="cursor-readout" id="pointer-position">x — &nbsp; y —</span></footer>
   </main>
   <div id="announcement" class="toast" role="status" hidden></div>
+  <div id="term-note" class="term-note" role="status" hidden><strong id="term-name"></strong><p id="term-text"></p></div>
+  <dialog id="welcome" class="welcome" aria-labelledby="welcome-title">
+    <div class="welcome-body">
+      <h2 id="welcome-title" tabindex="-1" autofocus>Welcome to Shape Kitchen</h2>
+      <p>A matrix is a grid of numbers that can move a whole shape at once. Where would you like to start?</p>
+      <div class="welcome-choices">
+        <button type="button" data-start="move"><span data-icon="translation"></span><strong>Move a shape</strong><span>Slide, turn or stretch a house and watch its matrix change.</span></button>
+        <button type="button" data-start="solve"><span data-icon="focus"></span><strong>Find a matrix</strong><span>Drag three points to new places. The app works out the matrix and shows each step.</span></button>
+        <button type="button" data-start="example"><span data-icon="play"></span><strong>See an example</strong><span>Watch a square turn and then slide. Then swap the two steps and compare.</span></button>
+      </div>
+      <p id="welcome-warning" class="welcome-warning" hidden>The example replaces your current shape and steps.</p>
+      <div class="welcome-foot"><p class="helper">Click an underlined word to see what it means. The ? button opens this card again.</p><button id="welcome-skip" type="button" class="secondary">Explore on my own</button></div>
+    </div>
+  </dialog>
 </body>
 </html>
