@@ -104,5 +104,6 @@ The standalone suite checks each elementary transformation, matrix and vector pr
 | `js/guide.js` | Welcome card, definitions of terms, and the note for each example. |
 | `js/app.js` | Control state, pipeline, animation, inspector, and export actions. |
 | `tests/linearAlgebra.test.js` | Node assertions using the same math implementation as the browser. |
+| `docs/` | Project documentation as a PDF, the HTML page it is printed from, and its screenshots. |
 
-The browser scripts share the `ShapeLab` namespace. Codex assisted with implementing the application and writing its tests and this guide. Claude Code assisted with the Solve tab, draggable points, the row reduction stepper, the beginner help, the layout and label updates, and the related tests and guide sections.
+The browser scripts share the `ShapeLab` namespace. Codex assisted with implementing the application and writing its tests and this guide. Claude Code assisted with the Solve tab, draggable points, the row reduction stepper, the beginner help, the layout and label updates, the project documentation, and the related tests and guide sections.
