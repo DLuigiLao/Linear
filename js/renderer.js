@@ -6,13 +6,13 @@
     paper: "#FFFFFF", grid: "#E4E4E7", minor: "#F3F3F4", axis: "#27272A", tick: "#64646C",
     warped: "rgba(217,119,6,0.25)", ghost: "#71717A", ghostFill: "rgba(113,113,122,0.07)",
     edge: "#D97706", fill: "rgba(251,191,36,0.28)", point: "#FFF8DB", label: "#92400E",
-    i: "#DC2626", j: "#2563EB", eigen: "#7C3AED", pair: "#0F766E"
+    i: "#DC2626", j: "#2563EB", eigen: "#7C3AED", pair: "#0F766E", target: "rgba(15,118,110,0.12)"
   };
   const dark = {
     paper: "#232425", grid: "#454645", minor: "#2F3031", axis: "#EEECE5", tick: "#BFBEBB",
     warped: "rgba(251,191,36,0.27)", ghost: "#B1B1B7", ghostFill: "rgba(190,190,194,0.08)",
     edge: "#FBBF24", fill: "rgba(251,191,36,0.25)", point: "#302915", label: "#FFE299",
-    i: "#FF7878", j: "#80AAFF", eigen: "#C4A0FF", pair: "#5EDCC8"
+    i: "#FF7878", j: "#80AAFF", eigen: "#C4A0FF", pair: "#5EDCC8", target: "rgba(94,220,200,0.14)"
   };
   // The same families as the --mono and --serif variables in styles.css.
   const mono = '"IBM Plex Mono", ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace';
@@ -265,6 +265,7 @@
       this.axes();
       const points = state.points.map(p => this.screen(p));
       const mapped = state.points.map(p => this.screen(lab.math.transformPoint(state.matrix, p)));
+      if (state.target) this.target(state.target.map(p => this.screen(p)), state.served);
       if (state.layers.ghost) this.polygon(points, true);
       this.polygon(mapped, false);
       // Labels claim space in this order, so the points being edited are named first.
@@ -387,6 +388,27 @@
       ctx.fillText("x", width - 8, oy - 13);
       ctx.textAlign = "left";
       ctx.fillText("y", ox + 9, 12);
+    }
+
+    /** The outline to cover in the Play tab. It turns into a solid glow once the shape is on it. */
+    target(points, served) {
+      const { ctx, colors } = this;
+      ctx.beginPath();
+      points.forEach(p => ctx.lineTo(...p));
+      ctx.closePath();
+      ctx.fillStyle = colors.target;
+      ctx.fill();
+      ctx.strokeStyle = colors.pair;
+      ctx.lineWidth = served ? 11 : 2.6;
+      ctx.setLineDash(served ? [] : [9, 7]);
+      ctx.globalAlpha = served ? 0.45 : 1;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.setLineDash([]);
+      this.markers.push(...points);
+      if (served) return;
+      const top = points.reduce((best, p) => p[1] < best[1] ? p : best);
+      this.label("Target", top, [[0, -20], [14, -14], [-14, -14]], colors.paper, colors.pair, true);
     }
 
     /** An open boundary of length one or two draws as a point or a segment. */

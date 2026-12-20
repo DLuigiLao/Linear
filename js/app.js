@@ -174,6 +174,7 @@
     node("original-area").textContent = format(state.areaOriginal);
     node("transformed-area").textContent = format(state.areaTransformed);
     node("area-check").textContent = areaCheck(state);
+    node("rank").textContent = state.rank + " + " + (2 - state.rank) + " = 2";
     const eigen = describeEigen(state.eigen);
     node("eigen-result").replaceChildren(
       ...eigen.lines.map((line) => element("div", "eigen-pair", line)),
@@ -193,6 +194,7 @@
       "det(M) = " + format(state.determinant) + " · " + node("orientation").textContent,
       "Original area = " + format(state.areaOriginal) + " · Transformed shoelace area = " + format(state.areaTransformed),
       areaCheck(state),
+      "Rank of the 2 × 2 part = " + state.rank + " · Nullity = " + (2 - state.rank),
       state.inverse ? "Inverse matrix\n" + printMatrix(state.inverse) : "Matrix is singular at the 1e−9 cutoff.",
       "Eigenvalues and eigenvectors of the linear part\n" + eigen.lines.join("\n") + "\n" + eigen.note,
       state.points.length ? "V" + (state.vertexIndex + 1) + "\n" + calculations(state).join("\n") : "",
@@ -246,6 +248,7 @@
   const shapes = lab.shapes;
   const solver = lab.solver;
   const guide = lab.guide;
+  const game = lab.game;
   const format = lab.inspector.format;
   const byId = id => document.getElementById(id);
   const paths = {
@@ -272,6 +275,10 @@
     copy: "M8 4h11v13h-3 M4 8h11v13H4z", undo: "M4 5v6h6 M4 11l3-3a7 7 0 1 1 0 10",
     mouse: "M6 9a6 6 0 0 1 12 0v6a6 6 0 0 1-12 0z M12 5v5",
     up: "M12 19V5m-6 6 6-6 6 6", down: "M12 5v14m-6-6 6 6 6-6",
+    right: "M5 12h14m-6-6 6 6-6 6", left: "M19 12H5m6 6-6-6 6-6",
+    flipX: "M2 12h3m3 0h3m3 0h3m3 0h2 M17 3l-9 5h9zm0 18-9-5h9z",
+    halfHeight: "M4 12h16 M12 2v7m-3-3 3 3 3-3 M12 22v-7m-3 3 3-3 3 3",
+    halfWidth: "M12 4v16 M2 12h7m-3-3 3 3-3 3 M22 12h-7m3-3-3 3 3 3",
     help: "M8.6 9.2a3.4 3.4 0 1 1 5.2 2.9c-1.2.8-1.8 1.4-1.8 2.7 M12 18.6v.1", close: "m6 6 12 12M18 6 6 18",
     bulb: "M9 18h6m-5 3h4 M12 3a6 6 0 0 0-3.7 10.7c.8.7 1.2 1.4 1.2 2.3h5c0-.9.4-1.6 1.2-2.3A6 6 0 0 0 12 3z",
     delete: "M4 6h16M8 6V3h8v3M6 6l1 15h10l1-15M10 10v7m4-7v7"
@@ -304,7 +311,7 @@
   function starterStep(values) {
     return { ...step("translation", values), starter: true };
   }
-  const tabs = ["transform", "pipeline", "shape", "solve"];
+  const tabs = ["transform", "pipeline", "shape", "solve", "game"];
   const defaultLayers = { grid: false, basis: true, ghost: true, labels: true, eigen: false };
   const presets = {
     order: { label: "Non-commutativity", shape: "square", steps: () => [step("rotation", [90]), step("translation", [3, 1])] },
@@ -323,13 +330,16 @@
     return {
       steps: [], draft: starterStep(), editIndex: -1, tab: "transform",
       shape: "house", points: shapes.getPreset("house"), selectedVertex: 0,
-      t: 1, drawMode: false, dark: loadTheme(), layers: { ...defaultLayers }, solve: null
+      t: 1, drawMode: false, dark: loadTheme(), layers: { ...defaultLayers }, solve: null, game: null
     };
   }
   let state = initialState();
   let playback = 0;
   let toastTimer = 0;
+  let stars = game.loadStars();
   const editable = () => state.draft || state.steps[state.editIndex];
+  /** Play has its own shape, layers and moves, so a game never changes the user's work. */
+  const board = () => state.tab === "game" ? state.game : state;
   /** The Solve tab works on top of the kept steps and any transformation being edited. */
   function stepsBeforeSolution() {
     const draft = state.draft && !(state.tab === "solve" && state.draft.starter) ? [state.draft] : [];
@@ -337,6 +347,7 @@
   }
   /** A solution is only previewed while its tab is open, so browsing tabs never edits the pipeline. */
   function activeSteps() {
+    if (state.tab === "game") return state.game.moves;
     const preview = state.tab === "solve" && state.solve?.preview;
     return preview ? [...stepsBeforeSolution(), preview] : stepsBeforeSolution();
   }
@@ -382,7 +393,7 @@
   /** Keep full precision in state. The inspector and canvas receive the same frame. */
   function frameData(steps, t) {
     const matrix = matrixAt(steps, t);
-    const points = state.points;
+    const { points, selectedVertex } = board();
     const transformed = points.map(p => math.transformPoint(matrix, p));
     const determinant = math.determinant(matrix);
     const areaOriginal = math.area(points), areaTransformed = math.area(transformed);
@@ -390,8 +401,8 @@
     const derived = [determinant, areaOriginal, areaTransformed, Math.abs(determinant) * areaOriginal,
       ...eigen.values.flatMap(v => [v.real, v.imag]), ...eigen.vectors.flat()];
     if (!derived.every(Number.isFinite)) throw new RangeError("Result exceeds numeric range.");
-    return { matrix, points, transformed, determinant, inverse, eigen, areaOriginal, areaTransformed, t,
-      vertexIndex: state.selectedVertex, stepsDescription: steps.map(describe).join(" → ") };
+    return { matrix, points, transformed, determinant, rank: math.rank(matrix), inverse, eigen, areaOriginal, areaTransformed, t,
+      vertexIndex: selectedVertex, stepsDescription: steps.map(describe).join(" → ") };
   }
   /** Corners move in Shape. In Solve, targets come first because a start can share their position. */
   function dragHandles() {
@@ -414,10 +425,10 @@
     range.style.setProperty("--fill", percent + "%");
   }
   function render() {
-    const steps = activeSteps();
+    const steps = activeSteps(), { shape, points, layers, drawMode, target, served, landing } = board();
     const frame = frameData(steps, state.t);
     lab.inspector.render(frame);
-    renderer.draw({ ...frame, layers: state.layers, drawMode: state.drawMode, dark: state.dark,
+    renderer.draw({ ...frame, layers, drawMode, dark: state.dark, target, served: served && !landing && state.t === 1,
       pairs: state.tab === "solve" ? state.solve : null, handles: dragHandles() });
     byId("progress").value = state.t;
     setFill(byId("progress"));
@@ -437,11 +448,16 @@
         "The current product differs from I. Its largest entry error is " + format(residual) + ".";
     } else inverseHelp.textContent = "Append the inverse to return the polygon to its original coordinates.";
     byId("play").disabled = steps.length === 0;
-    const name = shapes.presets[state.shape]?.name || "Custom polygon";
+    const name = shapes.presets[shape]?.name || "Custom polygon";
     byId("current-shape").textContent = name;
-    byId("vertex-count").textContent = state.points.length + (state.points.length === 1 ? " vertex" : " vertices");
+    const glyph = document.querySelector(".shape-glyph"), glyphName = shape === "custom" ? "customShape" : shape;
+    if (glyph.dataset.icon !== glyphName) {
+      glyph.dataset.icon = glyphName;
+      glyph.innerHTML = icon(glyphName);
+    }
+    byId("vertex-count").textContent = points.length + (points.length === 1 ? " vertex" : " vertices");
     byId("pipeline-count").textContent = state.steps.length || "";
-    byId("workspace-status").textContent = state.drawMode ? "Drawing vertices" : playback ? "Playing transformation" : "Workspace ready";
+    byId("workspace-status").textContent = drawMode ? "Drawing vertices" : playback ? "Playing transformation" : "Workspace ready";
     const s = editable();
     if (s) writeEquations("point-mapping", matrixOf(s));
   }
@@ -466,12 +482,12 @@
     cancelAnimationFrame(playback);
     playback = 0;
     playbackButton(false);
+    if (state.game?.landing) finishOrder();
   }
-  function play() {
+  function play(duration = Math.max(1800, activeSteps().length * 1200)) {
     if (!activeSteps().length) return;
     if (state.t >= 1) state.t = 0;
     const start = performance.now(), startT = state.t;
-    const duration = Math.max(1800, activeSteps().length * 1200);
     function animate(now) {
       state.t = Math.min(1, startT + Math.max(0, now - start) / duration);
       if (state.t >= 1) pause();
@@ -598,8 +614,9 @@
       if (state.steps.length) state.editIndex = state.steps.length - 1;
       else state.draft = starterStep();
     }
-    // Entering or leaving Solve changes which steps are on the timeline.
-    if (name !== state.tab && [name, state.tab].includes("solve")) { pause(); state.t = 1; }
+    // Entering or leaving Solve or Play changes which steps are on the timeline.
+    const strips = ["solve", "game"];
+    if (name !== state.tab && strips.some(strip => [name, state.tab].includes(strip))) { pause(); state.t = 1; }
     state.tab = name;
     document.querySelector(".control-scroll").scrollTop = 0;
     for (const t of tabs) {
@@ -612,8 +629,11 @@
     if (name === "pipeline") renderStack();
     if (name === "shape") renderShape();
     if (name === "solve") openSolver();
+    if (name === "game") openGame();
+    renderLayers();
     byId("legend-pairs").hidden = byId("reduction").hidden = name !== "solve";
-    document.querySelector(".workspace").classList.toggle("solving", name === "solve");
+    byId("legend-target").hidden = byId("game-strip").hidden = name !== "game";
+    document.querySelector(".workspace").classList.toggle("with-strip", strips.includes(name));
     byId("drag-hint").textContent = ["shape", "solve"].includes(name) ? "Drag points to move them, or the plane to pan" : "Drag to pan";
     render();
   }
@@ -812,6 +832,95 @@
     showTab("pipeline");
     notify("Solved matrix added as step " + state.steps.length + ".");
   }
+
+  /** Draw the chosen order. Display layers start off here and are kept from one order to the next. */
+  function startOrder(index) {
+    pause();
+    const layers = state.game?.layers || { grid: false, basis: false, ghost: false, labels: false, eigen: false };
+    state.game = { ...game.startOrder(index), layers, selectedVertex: 0, served: false, landing: false, note: "" };
+    state.t = 1;
+    game.renderCards(byId("move-cards"), state.game.hand, icon, playCard);
+    renderer.recenter();
+    renderGame();
+    render();
+  }
+  /** Return to the order in progress, or begin with the first one that has no stars yet. */
+  function openGame() {
+    if (state.game) renderGame();
+    else startOrder(Math.max(0, stars.indexOf(0)));
+  }
+  function renderGame() {
+    const round = state.game, { name, goal, lesson } = game.orders[round.index];
+    const done = round.served && !round.landing, used = round.moves.length;
+    const count = number => number + (number === 1 ? " move" : " moves");
+    const aim = goal + " It can be done in " + count(round.best) + ".";
+    byId("order-name").textContent = name;
+    byId("order-number").textContent = "Order " + (round.index + 1) + " of " + game.orders.length;
+    byId("order-goal").textContent = aim;
+    byId("star-total").textContent = stars.reduce((sum, count) => sum + count, 0) + " of " + 3 * stars.length + " stars";
+    game.renderOrders(byId("order-list"), round.index, stars, startOrder);
+    byId("game-heading").textContent = done ? "Order served!" : "Your cards";
+    byId("earned-stars").innerHTML = done ? game.starsHtml(game.starsFor(round)) : "";
+    byId("move-count").textContent = count(used);
+    byId("hint").hidden = byId("undo-move").hidden = byId("move-cards").hidden = done;
+    byId("next-order").hidden = byId("equation").hidden = !done;
+    byId("hint").disabled = round.landing;
+    byId("undo-move").disabled = byId("restart-order").disabled = !used || round.landing;
+    byId("restart-order").textContent = done ? "Play again" : "Start over";
+    byId("next-order").innerHTML = "<span>" + (round.index + 1 < game.orders.length ? 'Next<span class="order-word"> order</span>' :
+      'Back to <span class="order-word">order </span>1') + "</span>";
+    byId("game-strip").classList.toggle("served", done);
+    const recipe = round.moves.map((card, i) => (i + 1) + ". " + card.label).join("   ");
+    byId("game-note").textContent = done ? lesson : round.note || recipe || aim;
+    if (done) game.renderEquation(byId("equation"), round.moves);
+    [...byId("move-cards").children].forEach((button, i) => button.classList.toggle("hinted", round.hand[i] === round.hint));
+  }
+  /** Add a card to the recipe and animate only that move. */
+  function playCard(card) {
+    const round = state.game;
+    if (round.served) return;
+    pause();
+    state.t = 1;
+    round.hint = null;
+    round.note = "";
+    if (game.canPlay(round, card)) {
+      round.moves.push(card);
+      round.served = round.landing = game.isServed(round);
+      state.t = (round.moves.length - 1) / round.moves.length;
+      play(600 * round.moves.length);
+    } else round.note = "That move would take the shape off the grid. Try another card.";
+    renderGame();
+    render();
+  }
+  /** Runs when the winning move has landed, or at once if the animation is stopped. */
+  function finishOrder() {
+    const round = state.game, pressed = byId("game-strip").contains(document.activeElement);
+    const earned = game.starsFor(round);
+    round.landing = false;
+    if (earned > stars[round.index]) {
+      stars[round.index] = earned;
+      game.saveStars(stars);
+      if (stars.every(count => count === 3)) notify("All 24 stars! Every order served perfectly.");
+    }
+    renderGame();
+    if (pressed) byId("next-order").focus({ preventScroll: true });
+  }
+  function undoMove() {
+    pause();
+    state.game.moves.pop();
+    state.game.hint = null;
+    state.game.note = "";
+    state.t = 1;
+    renderGame();
+    render();
+  }
+  function showHint() {
+    const round = state.game;
+    round.hint = game.hint(round);
+    round.hinted = round.hinted || !!round.hint;
+    round.note = round.hint ? "Hint: try " + round.hint.label + " next." : "The outline is out of reach from here. Undo a move.";
+    renderGame();
+  }
   /** Move one corner. Returns false and keeps the last valid polygon if the result is out of range. */
   function moveVertex(index, point) {
     const old = state.points;
@@ -822,14 +931,12 @@
     }
     pause();
     state.shape = byId("shape-select").value = "custom";
-    document.querySelector(".shape-glyph").innerHTML = icon("customShape");
     clearPreset();
     render();
     return true;
   }
   function renderShape() {
     byId("shape-select").value = state.shape;
-    document.querySelector(".shape-glyph").innerHTML = icon(state.shape === "custom" ? "customShape" : state.shape);
     byId("draw-mode").checked = state.drawMode;
     updateDrawHelp();
     const rows = byId("shape-rows");
@@ -867,10 +974,11 @@
     b.setAttribute("aria-pressed", String(state.dark));
   }
   function renderLayers() {
-    document.querySelectorAll("[data-layer]").forEach(box => { box.checked = state.layers[box.dataset.layer]; });
-    byId("legend-original").hidden = !state.layers.ghost;
-    byId("legend-basis").hidden = !state.layers.basis;
-    byId("legend-eigen").hidden = !state.layers.eigen;
+    const { layers } = board();
+    document.querySelectorAll("[data-layer]").forEach(box => { box.checked = layers[box.dataset.layer]; });
+    byId("legend-original").hidden = !layers.ghost;
+    byId("legend-basis").hidden = !layers.basis;
+    byId("legend-eigen").hidden = !layers.eigen;
   }
   function setLayerMenu(open) {
     byId("layer-menu").hidden = !open;
@@ -885,17 +993,16 @@
     state.t = 1; state.drawMode = false;
     state.layers = { ...defaultLayers, grid: key === "shear" || key === "collapse", eigen: key === "shear" || key === "reflect" };
     document.querySelector(".select-caption").textContent = preset.label;
-    document.querySelector(".shape-glyph").innerHTML = icon(state.shape);
     document.querySelector(".inspector-scroll").scrollTop = 0;
     guide.showNote(key);
-    renderLayers(); setLayerMenu(false); renderer.recenter(); showTab("pipeline");
+    setLayerMenu(false); renderer.recenter(); showTab("pipeline");
   }
   /** Begin where the welcome card was told to. Only the example replaces existing work. */
   function startFrom(choice) {
     if (choice === "example") loadPreset("order");
-    else showTab(choice === "solve" ? "solve" : "transform");
+    else showTab(choice === "move" ? "transform" : choice);
     byId("tab-" + state.tab).focus();
-    if (choice !== "solve") play();
+    if (choice === "move" || choice === "example") play();
   }
 
   Object.entries(specs).forEach(([type, spec]) => {
@@ -941,6 +1048,10 @@
     showStep(finished ? 0 : state.solve.page + 1);
   };
   byId("add-solution").onclick = addSolution;
+  byId("hint").onclick = showHint;
+  byId("undo-move").onclick = undoMove;
+  byId("restart-order").onclick = () => startOrder(state.game.index);
+  byId("next-order").onclick = () => startOrder((state.game.index + 1) % game.orders.length);
   Object.entries(shapes.presets).forEach(([key, s]) => byId("shape-select").add(new Option(s.name, key)));
   byId("shape-select").add(new Option("Custom polygon", "custom"));
   byId("shape-select").onchange = e => {
@@ -964,7 +1075,7 @@
   byId("theme").onclick = () => { state.dark = !state.dark; saveTheme(state.dark); renderTheme(); render(); };
   byId("reset").onclick = () => {
     pause(); state = initialState();
-    clearPreset(); setLayerMenu(false); renderTheme(); renderLayers(); renderShape();
+    clearPreset(); setLayerMenu(false); renderTheme(); renderShape();
     document.querySelectorAll("details").forEach(section => { section.open = false; });
     document.querySelector(".inspector-scroll").scrollTop = 0;
     renderer.recenter(); showTab("transform"); notify("Workspace reset.");
@@ -982,15 +1093,14 @@
     if (e.key === "Escape" && !byId("layer-menu").hidden) { setLayerMenu(false); byId("layer-toggle").focus(); }
   });
   document.querySelectorAll("[data-layer]").forEach(box => {
-    box.onchange = () => { state.layers[box.dataset.layer] = box.checked; renderLayers(); render(); };
+    box.onchange = () => { board().layers[box.dataset.layer] = box.checked; renderLayers(); render(); };
   });
-  byId("vertex-select").onchange = e => { state.selectedVertex = Number(e.target.value); render(); };
+  byId("vertex-select").onchange = e => { board().selectedVertex = Number(e.target.value); render(); };
   byId("export").onclick = () => { lab.inspector.exportPng(byId("plane")); };
   byId("copy-summary").onclick = async () => {
     notify(await lab.inspector.copySummary() ? "Math summary copied." : "Clipboard access is unavailable in this browser.");
   };
   renderTheme();
-  renderLayers();
   renderShape();
   showTab("transform");
   guide.start(startFrom);

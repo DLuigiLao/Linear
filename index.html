@@ -11,6 +11,7 @@
   <script defer src="js/shapes.js"></script>
   <script defer src="js/renderer.js"></script>
   <script defer src="js/solver.js"></script>
+  <script defer src="js/game.js"></script>
   <script defer src="js/guide.js"></script>
   <script defer src="js/app.js"></script>
 </head>
@@ -48,6 +49,7 @@
           <button id="tab-pipeline" role="tab" aria-controls="panel-pipeline" aria-selected="false" tabindex="-1" data-tab="pipeline">Pipeline<span id="pipeline-count"></span></button>
           <button id="tab-shape" role="tab" aria-controls="panel-shape" aria-selected="false" tabindex="-1" data-tab="shape">Shape</button>
           <button id="tab-solve" role="tab" aria-controls="panel-solve" aria-selected="false" tabindex="-1" data-tab="solve">Solve</button>
+          <button id="tab-game" role="tab" aria-controls="panel-game" aria-selected="false" tabindex="-1" data-tab="game">Play</button>
         </div>
         <div class="control-scroll">
           <section id="panel-transform" role="tabpanel" aria-labelledby="tab-transform">
@@ -89,6 +91,13 @@
             <button id="add-solution" class="primary full" type="button"><span data-icon="plus"></span>Add to pipeline</button>
             <details class="all-steps"><summary>All row steps <span id="solve-count" class="mini-label"></span></summary><ol id="solve-steps" class="row-steps"></ol></details>
           </section>
+          <section id="panel-game" role="tabpanel" aria-labelledby="tab-game" hidden>
+            <div class="section-title"><h3 id="order-name"></h3><span id="order-number" class="mini-label"></span></div>
+            <p id="order-goal" class="order-goal"></p>
+            <div class="mapping how-to"><span class="eyelabel">How to play</span><p>Press the cards under the graph to move your shape onto the green outline. The fewest moves earn 3 stars. A hint costs 1 star.</p></div>
+            <div class="section-title"><h3>Orders</h3><span id="star-total" class="mini-label"></span></div>
+            <div id="order-list" class="order-list" role="group" aria-label="Choose an order"></div>
+          </section>
         </div>
       </aside>
 
@@ -119,16 +128,24 @@
             </fieldset>
           </div>
         </div>
-        <section id="reduction" class="reduction" aria-labelledby="reduction-heading" hidden>
-          <div class="reduction-head">
+        <section id="reduction" class="strip" aria-labelledby="reduction-heading" hidden>
+          <div class="strip-head">
             <h3 id="reduction-heading"><button type="button" class="term" data-term="reduction">Row reduction</button></h3><span id="step-position" class="mini-label"></span>
             <span class="pivot-key"><i></i><button type="button" class="term" data-term="pivot">Pivot</button></span>
-            <div class="reduction-nav"><button id="step-back" type="button" class="secondary">Back</button><button id="step-next" type="button" class="primary">Next</button></div>
+            <div class="strip-nav"><button id="step-back" type="button" class="secondary">Back</button><button id="step-next" type="button" class="primary">Next</button></div>
           </div>
           <div id="step-view" class="step-view"></div>
           <p id="step-reason" class="step-reason" role="status"></p>
         </section>
-        <div class="legend" aria-label="Plot legend"><span id="legend-original"><i class="swatch original"></i>Original</span><span><i class="swatch transformed"></i>Transformed</span><span id="legend-basis"><i class="swatch basis"></i><button type="button" class="term" data-term="basis">Basis vectors</button></span><span id="legend-eigen" hidden><i class="swatch eigen"></i><button type="button" class="term" data-term="eigen">Eigenvectors</button></span><span id="legend-pairs" hidden><i class="swatch pairs"></i>Point targets</span></div>
+        <section id="game-strip" class="strip" aria-labelledby="game-heading" hidden>
+          <div class="strip-head">
+            <h3 id="game-heading"></h3><span id="earned-stars"></span><span id="move-count" class="mini-label"></span>
+            <div class="strip-nav"><button id="hint" type="button" class="secondary">Hint</button><button id="undo-move" type="button" class="secondary">Undo</button><button id="restart-order" type="button" class="secondary">Start over</button><button id="next-order" type="button" class="primary"></button></div>
+          </div>
+          <div class="game-view"><div id="move-cards" class="move-cards" role="group" aria-label="Your cards"></div><div id="equation" class="equation" tabindex="0" role="group" aria-label="The matrix for your moves"></div></div>
+          <p id="game-note" class="step-reason" role="status"></p>
+        </section>
+        <div class="legend" aria-label="Plot legend"><span id="legend-original"><i class="swatch original"></i>Original</span><span><i class="swatch transformed"></i>Transformed</span><span id="legend-basis"><i class="swatch basis"></i><button type="button" class="term" data-term="basis">Basis vectors</button></span><span id="legend-eigen" hidden><i class="swatch eigen"></i><button type="button" class="term" data-term="eigen">Eigenvectors</button></span><span id="legend-target" hidden><i class="swatch target"></i>Target</span><span id="legend-pairs" hidden><i class="swatch pairs"></i>Point targets</span></div>
       </section>
 
       <aside class="panel inspector" aria-labelledby="inspector-heading">
@@ -140,6 +157,7 @@
             <button id="orientation" type="button" class="status-badge" data-term="orientation"></button>
             <div class="area-box"><div><span>Original area</span><strong id="original-area"></strong></div><div><span>Transformed area</span><strong id="transformed-area"></strong></div></div>
             <p id="area-check" class="area-check"></p>
+            <div class="metric"><span><button type="button" class="term" data-term="rank">Rank + nullity</button></span><strong id="rank"></strong></div>
             <details><summary>Inverse matrix <i>M⁻¹</i></summary><p class="helper" data-definition="inverse"></p><div id="inverse-matrix"></div></details>
             <details><summary>Eigenvalues &amp; eigenvectors</summary><p class="helper" data-definition="eigen"></p><div id="eigen-result"></div></details>
           </section>
@@ -161,8 +179,9 @@
       <p>A matrix is a grid of numbers that can move a whole shape at once. Where would you like to start?</p>
       <div class="welcome-choices">
         <button type="button" data-start="move"><span data-icon="translation"></span><strong>Move a shape</strong><span>Slide, turn or stretch a house and watch its matrix change.</span></button>
-        <button type="button" data-start="solve"><span data-icon="focus"></span><strong>Find a matrix</strong><span>Drag three points to new places. The app works out the matrix and shows each step.</span></button>
-        <button type="button" data-start="example"><span data-icon="play"></span><strong>See an example</strong><span>Watch a square turn and then slide. Then swap the two steps and compare.</span></button>
+        <button type="button" data-start="solve"><span data-icon="focus"></span><strong>Find a matrix</strong><span>Drag three points. The app finds the matrix and shows each step.</span></button>
+        <button type="button" data-start="example"><span data-icon="play"></span><strong>See an example</strong><span>Watch a square turn and slide, then swap the two steps.</span></button>
+        <button type="button" data-start="game"><span data-icon="star"></span><strong>Play a game</strong><span>Cover the target shape in as few moves as you can.</span></button>
       </div>
       <p id="welcome-warning" class="welcome-warning" hidden>The example replaces your current shape and steps.</p>
       <div class="welcome-foot"><p class="helper">Click an underlined word to see what it means. The ? button opens this card again.</p><button id="welcome-skip" type="button" class="secondary">Explore on my own</button></div>

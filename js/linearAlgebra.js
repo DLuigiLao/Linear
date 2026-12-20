@@ -120,6 +120,14 @@
     return a * d - b * c;
   }
 
+  /** The rank of A counts its independent output directions: 2 fill the plane, 1 is
+   * a line, and 0 is a single point. Uses the same singular guard as the inverse. */
+  function rank(matrix) {
+    if (Math.abs(determinant(matrix)) >= EPSILON) return 2;
+    const [[a, b], [c, d]] = matrix;
+    return Math.max(...[a, b, c, d].map(Math.abs)) < EPSILON ? 0 : 1;
+  }
+
   /** The inverse maps p to A⁻¹(p − t). Return null below the singular guard. */
   function inverse(matrix) {
     const det = determinant(matrix);
@@ -291,7 +299,7 @@
 
   const math = Object.freeze({EPSILON, affine, identity, translation, scaling, shear,
     rotation, reflection, multiply, multiplyVector, transformPoint, compose, determinant,
-    inverse, area, eigen, interpolate, rowReduce, solveAffine});
+    rank, inverse, area, eigen, interpolate, rowReduce, solveAffine});
   root.ShapeLab = root.ShapeLab || {};
   root.ShapeLab.math = math;
   if (typeof module === 'object' && module.exports) module.exports = math;
