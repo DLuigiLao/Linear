@@ -12,11 +12,12 @@
     determinant: ["Determinant", "How much the area grows or shrinks: 2 doubles it and 0.5 halves it. A minus sign means the shape is flipped over. Zero means it is flattened onto a line or a point."],
     orientation: ["Orientation", "Follow the corners V1, V2, V3 around the shape. If they still go around the same way, orientation is preserved. If they go around the other way, the shape is flipped like a mirror image."],
     singular: ["Singular", "The matrix flattens the shape onto a line or a point. Different points land on the same spot, so no inverse can send them back."],
+    rank: ["Rank and nullity", "Rank counts the directions left after the transformation: 2 is the whole plane, 1 is a line and 0 is a point. Nullity counts the directions that are flattened to zero. Both use the top-left 2 × 2 part of M, without the slide, so they always add up to 2."],
     inverse: ["Inverse matrix", "The matrix that undoes M. It sends every point back to where it started."],
     eigen: ["Eigenvector", "An eigenvector is a direction that the matrix does not turn. An arrow along it only gets longer, shorter or reversed, and the eigenvalue is the number it is multiplied by."],
     vertex: ["Vertex", "A corner of the shape. V1 is the first corner, V2 is the next one around the edge, and so on."],
     basis: ["Basis vectors", "î is one step to the right and ĵ is one step up. The arrows show where the matrix sends them, and those two positions are the first two columns of M."],
-    reduction: ["Row reduction", "Simplifying equations, written as rows of numbers, until the answer can be read off. You may swap two rows, multiply a row by a nonzero number, or add a multiple of one row to another."],
+    reduction: ["Row reduction", "Simplifying equations, written as rows of numbers, until the answer can be read off. You may swap two rows, multiply a row by a nonzero number, or add a multiple of one row to another. E₁₂ is short for swapping rows 1 and 2, E₂(3) for multiplying row 2 by 3, and E₂₁(−2) for adding −2 times row 1 to row 2."],
     pivot: ["Pivot", "The outlined number. Its row is divided so that it becomes 1, and then it is used to turn the rest of its column into 0."]
   };
 
@@ -25,7 +26,7 @@
     order: "Order changes the result. Here the square turns and then slides, so V2 lands at (3, 2). Move step 2 above step 1 and V2 lands at (−1, 4).",
     shear: "The house leans, but its area stays 7.5. Points on the x-axis do not move, so the x-axis is an eigenvector direction with eigenvalue 1.",
     reflect: "The house flips across the line y = x, so each point (x, y) lands at (y, x). The area stays 7.5, and the determinant is −1 because the shape is mirrored.",
-    collapse: "Every point moves straight up or down onto the x-axis, so the area becomes 0. Different points can land on the same spot, which is why there is no inverse."
+    collapse: "Every point moves straight up or down onto the x-axis, so the area becomes 0. The whole y-axis lands on (0, 0), so the nullity is 1 and no inverse can undo it."
   };
 
   let openButton = null;

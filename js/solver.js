@@ -36,6 +36,13 @@
     return target + " → " + target + (factor < 0 ? " − " : " + ") + multiplier + "R" + (source + 1);
   }
 
+  /** The same operation in the notation used in class: E₁₂ swaps rows 1 and 2, E₂(c) multiplies
+   * row 2 by c, and E₂₁(c) adds c times row 1 to row 2. */
+  function classNotation({ type, row, source, factor }) {
+    const rows = type === "scale" ? [row] : [row, source];
+    return "E" + rows.map(index => "₁₂₃"[index]).join("") + (type === "swap" ? "" : "(" + readable(factor) + ")");
+  }
+
   /** Say what one operation does and why, using the matrix it was applied to. */
   function reasonText({ type, row, source, factor, column }, before) {
     const name = ["x", "y", "third"][column];
@@ -74,9 +81,11 @@
     result.append(element("span", "eyelabel", title), ...children);
     return result;
   }
-  function arrow(text) {
+  function arrow(text, notation) {
     const result = element("div", "step-arrow");
-    result.append(element("strong", "", text), element("span", "", "⟶"));
+    result.append(element("strong", "", text));
+    if (notation) result.append(element("small", "", notation));
+    result.append(element("span", "", "⟶"));
     return result;
   }
 
@@ -104,7 +113,7 @@
       const source = step.type === "swap" ? step.source : pivotRow;
       view.replaceChildren(
         block("step-before", "Before", augmentedMatrix(before, { pivot: [source, step.column], headings: true })),
-        arrow(operationText(step)),
+        arrow(operationText(step), classNotation(step)),
         block("", "After", augmentedMatrix(step.matrix, { changed: changedRows(step), pivot: [pivotRow, step.column], headings: true })));
       return reasonText(step, before);
     }
@@ -139,14 +148,15 @@
   /** List the starting system, each operation with its result, and the reading of the last matrix. */
   function renderSteps(host, solution) {
     const { augmented, reduction } = solution;
-    const add = (title, rows, changed) => {
-      const item = element("li", "row-step");
-      item.append(element("div", "row-operation", title), augmentedMatrix(rows, { changed }));
+    const add = (title, rows, changed, notation = "") => {
+      const item = element("li", "row-step"), heading = element("div", "row-operation");
+      heading.append(element("span", "", title), element("small", "", notation));
+      item.append(heading, augmentedMatrix(rows, { changed }));
       host.append(item);
     };
     host.replaceChildren();
     add("Start: [" + COLUMNS.slice(0, 3).join("  ") + " | " + COLUMNS.slice(3).join("  ") + "]", augmented);
-    reduction.steps.forEach(step => add(operationText(step), step.matrix, changedRows(step)));
+    reduction.steps.forEach(step => add(operationText(step), step.matrix, changedRows(step), classNotation(step)));
     host.append(element("li", "row-conclusion", conclusion(solution)));
   }
 

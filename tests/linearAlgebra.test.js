@@ -286,6 +286,22 @@ test('Collinear starting points have no unique affine map', () => {
   assert.equal(math.solveAffine([[1, 1], [1, 1], [1, 1]], [[2, 2], [2, 2], [2, 2]]).reduction.rank, 1);
 });
 
+test('Rank counts the pivots of the linear part and ignores the slide', () => {
+  assert.equal(math.rank(math.identity()), 2);
+  assert.equal(math.rank(math.translation(3, 2)), 2);
+  assert.equal(math.rank(math.rotation(30)), 2);
+  assert.equal(math.rank(math.scaling(1, 0)), 1);
+  assert.equal(math.rank(math.affine(1, 2, 5, 2, 4, 6)), 1);
+  assert.equal(math.rank(math.scaling(0, 0)), 0);
+  // Two 45° turns between projections leave only rounding residue, not a line.
+  const flat = math.scaling(1, 0), turn = math.rotation(45);
+  assert.equal(math.rank(math.compose([flat, turn, turn, flat])), 0);
+  for (let i = 0; i < 625; i++) {
+    const [a, b, c, d] = [1, 5, 25, 125].map(place => Math.floor(i / place) % 5 - 2);
+    assert.equal(math.rank(math.affine(a, b, 1, c, d, 1)), math.rowReduce([[a, b], [c, d]], 2).rank);
+  }
+});
+
 test('The solver recovers 2,000 random maps and spots collinear starting points', () => {
   // A fixed seed gives the same cases on every run. Half units keep the area test exact.
   let seed = 18;
